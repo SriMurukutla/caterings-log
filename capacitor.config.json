@@ -1,0 +1,6 @@
+{
+  "appId": "com.murukutlagroup.cateringslog",
+  "appName": "Caterings Log",
+  "webDir": "dist",
+  "server": {"androidScheme": "https"}
+}
