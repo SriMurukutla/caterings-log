@@ -77,7 +77,9 @@ const money = (n) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     n,
   );
-state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "", smsNumber: "" };
+state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "", smsNumber: "", bridgeUrl: "", bridgeKey: "", autoIntake: true };
+state.settings.autoIntake ??= true;
+let bridgeStatus = "Not connected";
 let settingsOpen = false;
 let importOpen = new URLSearchParams(location.search).get("shared") === "1";
 let importText = new URLSearchParams(location.search).get("text") || "";
@@ -105,7 +107,26 @@ function render() {
   bind();
 }
 function settingsPanel() {
-  return `<div class="overlay"><section class="settings-panel"><header><div><span>RESTAURANT CONTROL CENTER</span><h2>Settings & connections</h2><p>Free device handoffs are available now. Background ingestion needs a secure restaurant-owned bridge.</p></div><button id="close-settings" aria-label="Close settings">×</button></header><div class="settings-grid"><article><b>Restaurant profile</b><label>Display name<input id="restaurant-name" value="${state.restaurant}"></label><label>Kitchen timezone<input id="timezone" value="${state.settings.timezone}"></label><button id="save-profile">Save profile</button></article><article><b>WhatsApp</b><p>Share an order message directly to the installed app, or paste it here. This avoids unsafe personal-account scanning.</p><span class="status ready">Free handoff ready</span><div><button id="copy-template">Copy order template</button><a href="https://web.whatsapp.com" target="_blank">Open WhatsApp Web</a></div></article><article><b>Telegram</b><p>Telegram’s Bot API is free. A bot token must be stored by a secure server bridge—not in this browser.</p><label>Bot username<input id="telegram" placeholder="@restaurant_orders_bot" value="${state.settings.telegram}"></label><button id="save-telegram">Save bot identity</button></article><article><b>Email intake</b><p>Use a dedicated restaurant mailbox. IMAP/OAuth credentials remain server-side and are never saved in this page.</p><label>Order mailbox<input id="intake-email" type="email" placeholder="orders@restaurant.com" value="${state.settings.intakeEmail}"></label><button id="save-email">Save mailbox</button></article><article><b>SMS</b><p>Opens the device’s existing Messages application. Carrier messaging charges may still apply.</p><label>Restaurant SMS number<input id="sms-number" placeholder="+1 312 555 0100" value="${state.settings.smsNumber}"></label><button id="save-sms">Save number</button></article><article><b>Connection safety</b><p>No personal passwords, QR sessions, email passwords or bot secrets are stored in browser storage.</p><span class="status">Secure bridge not connected</span></article></div></section></div>`;
+  return `<div class="overlay"><section class="settings-panel"><header><div><span>RESTAURANT CONTROL CENTER</span><h2>Settings & automatic intake</h2><p>Connect once. New messages are extracted, deduplicated and synchronized automatically.</p></div><button id="close-settings" aria-label="Close settings">×</button></header><div class="settings-grid"><article><b>Restaurant profile</b><label>Display name<input id="restaurant-name" value="${state.restaurant}"></label><label>Kitchen timezone<input id="timezone" value="${state.settings.timezone}"></label><button id="save-profile">Save profile</button></article><article><b>Automatic Order Bridge</b><p>Runs continuously on your restaurant server or MURUDEV SSD. Secrets remain there, never on kitchen screens.</p><label>Bridge address<input id="bridge-url" placeholder="https://orders.restaurant.com" value="${state.settings.bridgeUrl}"></label><label>Device access key<input id="bridge-key" type="password" value="${state.settings.bridgeKey}"></label><label class="toggle"><input id="auto-intake" type="checkbox" ${state.settings.autoIntake ? "checked" : ""}>Automatically sync new orders</label><div><button id="save-bridge">Save & test</button><span class="status ${bridgeStatus.startsWith("Connected") ? "ready" : ""}">${bridgeStatus}</span></div></article><article><b>WhatsApp Business</b><p>Official webhook intake receives customer messages automatically. Personal WhatsApp QR scraping is not used.</p><span class="status">Configure token on Order Bridge</span></article><article><b>Telegram</b><p>Telegram Bot API messages are collected automatically by the Order Bridge.</p><label>Bot username<input id="telegram" placeholder="@restaurant_orders_bot" value="${state.settings.telegram}"></label><button id="save-telegram">Save bot identity</button></article><article><b>Email intake</b><p>Unread messages in the dedicated order mailbox are extracted automatically.</p><label>Order mailbox<input id="intake-email" type="email" placeholder="orders@restaurant.com" value="${state.settings.intakeEmail}"></label><button id="save-email">Save mailbox</button></article><article><b>Connection safety</b><p>Passwords, WhatsApp tokens, email credentials and Telegram bot tokens stay encrypted on the restaurant-owned bridge.</p><span class="status">No copy and paste required</span></article></div></section></div>`;
+}
+
+async function syncFromBridge(showError = false) {
+  const base = state.settings.bridgeUrl?.replace(/\/$/, "");
+  if (!base || !state.settings.autoIntake) return;
+  try {
+    const response = await fetch(`${base}/api/orders`, { headers: state.settings.bridgeKey ? { "x-caterings-key": state.settings.bridgeKey } : {} });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const incoming = (await response.json()).orders || [];
+    const ids = new Set(state.orders.map((order) => order.id));
+    const fresh = incoming.filter((order) => !ids.has(order.id));
+    if (fresh.length) { state.orders.push(...fresh); save(); render(); }
+    bridgeStatus = `Connected · ${incoming.length} orders`;
+    return true;
+  } catch (error) {
+    bridgeStatus = `Unavailable · ${error.message}`;
+    if (showError) alert(`Order Bridge connection failed: ${error.message}`);
+    return false;
+  }
 }
 function importPanel() {
   return `<div class="overlay"><section class="settings-panel import-panel"><header><div><span>FREE MESSAGE INTAKE</span><h2>Import an order message</h2><p>Paste or share a structured WhatsApp, Telegram, SMS or email order.</p></div><button id="close-import" aria-label="Close import">×</button></header><textarea id="import-text" rows="12" placeholder="Customer: Rao Family&#10;Phone: +1 312 555 0199&#10;Date: ${today()}&#10;Time: 6:30 PM&#10;Service: Delivery&#10;Address: Grand Hall&#10;Items: 100 Poori, 2 full tray Paneer curry">${importText}</textarea><footer><button id="cancel-import">Cancel</button><button id="create-order">Extract & add order</button></footer></section></div>`;
@@ -154,6 +175,7 @@ function bind() {
   document.querySelector("#save-telegram")?.addEventListener("click",()=>{state.settings.telegram=document.querySelector("#telegram").value.trim();save();render()});
   document.querySelector("#save-email")?.addEventListener("click",()=>{state.settings.intakeEmail=document.querySelector("#intake-email").value.trim();save();render()});
   document.querySelector("#save-sms")?.addEventListener("click",()=>{state.settings.smsNumber=document.querySelector("#sms-number").value.trim();save();render()});
+  document.querySelector("#save-bridge")?.addEventListener("click",async()=>{state.settings.bridgeUrl=document.querySelector("#bridge-url").value.trim();state.settings.bridgeKey=document.querySelector("#bridge-key").value;state.settings.autoIntake=document.querySelector("#auto-intake").checked;save();await syncFromBridge(true);render()});
   document.querySelector("#copy-template")?.addEventListener("click",async()=>{await navigator.clipboard.writeText(`Customer:\nPhone:\nDate: ${today()}\nTime:\nMeal:\nService: Pickup or Delivery\nAddress:\nItems:\nNotes:`);alert("Order template copied.")});
   document.querySelector("#create-order")?.addEventListener("click",()=>{importText=document.querySelector("#import-text").value;if(addImportedOrder(importText)){importOpen=false;importText="";history.replaceState({},"",location.pathname);render()}});
   document.querySelector("#install").onclick = async () => {
@@ -210,5 +232,7 @@ window.addEventListener("keydown", (event) => {
 });
 render();
 setInterval(() => {
-  if (document.visibilityState === "visible") render();
+  if (document.visibilityState === "visible") syncFromBridge();
 }, 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncFromBridge(); });
+syncFromBridge();

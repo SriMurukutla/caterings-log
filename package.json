@@ -1,6 +1,6 @@
 {
   "name": "caterings-log",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Standalone catering operations, kitchen TV and customer coordination app",
   "main": "electron/main.cjs",
@@ -11,10 +11,14 @@
     "desktop": "npm run build && electron .",
     "dist:mac": "npm run build && electron-builder --mac dmg --publish never",
     "dist:win": "npm run build && electron-builder --win nsis portable --publish never",
-    "mobile:sync": "npm run build && cap sync"
+    "mobile:sync": "npm run build && cap sync",
+    "bridge": "node server/bridge.mjs"
   },
   "dependencies": {
-    "@capacitor/core": "^8.0.0"
+    "@capacitor/core": "^8.0.0",
+    "express": "^5.1.0",
+    "imapflow": "^1.0.195",
+    "mailparser": "^3.7.4"
   },
   "devDependencies": {
     "@capacitor/android": "^8.0.0",

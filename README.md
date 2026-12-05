@@ -22,3 +22,12 @@ Run **Build installable apps** in GitHub Actions for macOS, Windows, Android and
 ## Apple signing
 
 Apple requires a developer team, certificate and provisioning profile for an installable iPhone/iPad IPA. The workflow exports the complete iOS project without pretending an unsigned IPA can be installed on customer devices.
+# Automatic order intake
+
+The optional Order Bridge receives restaurant messages continuously and adds valid orders without copying or pasting. It supports Telegram Bot polling, a dedicated IMAP order mailbox, direct secure message ingestion, and official WhatsApp Business webhooks.
+
+1. Copy `.env.bridge.example` to the restaurant server's protected environment and provide only the channels being used.
+2. Start the service with `npm run bridge`.
+3. In **Settings & automatic intake**, enter the bridge address and device access key once.
+
+The browser and kitchen screens never store email passwords, Telegram tokens, or WhatsApp access tokens. Personal WhatsApp QR/session scraping is intentionally unsupported; use the official WhatsApp Business webhook for unattended intake.
