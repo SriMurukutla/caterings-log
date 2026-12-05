@@ -77,6 +77,10 @@ const money = (n) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     n,
   );
+state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "", smsNumber: "" };
+let settingsOpen = false;
+let importOpen = new URLSearchParams(location.search).get("shared") === "1";
+let importText = new URLSearchParams(location.search).get("text") || "";
 function prep(orders) {
   const map = new Map();
   orders
@@ -92,13 +96,26 @@ function render() {
     orders = state.orders.filter((o) => !state.date || o.date === state.date),
     totals = prep(orders);
   document.querySelector("#app").innerHTML = `<main>
-  <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="role">${staff ? "Staff view" : "Admin view"}</button></div></header>
+  <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="import">Import message</button><button id="settings">Settings & connections</button><button id="role">${staff ? "Staff view" : "Admin view"}</button></div></header>
   <nav><button data-date="" class="${!state.date ? "active" : ""}">Upcoming</button><button data-date="${today()}" class="${state.date === today() ? "active" : ""}">Today</button><input id="date" type="date" value="${state.date}"><button id="refresh">Refresh</button></nav>
   <section class="summary"><article><b>${orders.length}</b><span>orders shown</span></article><article><b>${totals.length}</b><span>prep lines</span></article><article><b>${orders.filter((o) => o.payment === "paid").length}</b><span>paid</span></article><article><b>${orders.filter((o) => o.service === "delivery").length}</b><span>deliveries</span></article></section>
   <div class="layout"><section class="board"><div class="section-head"><div><span>SERVICE BOARD</span><h2>${state.date ? new Date(state.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "Upcoming orders"}</h2></div>${staff ? "" : `<button id="restaurant">Edit restaurant</button>`}</div><div class="orders">${orders.map((o) => ticket(o, staff)).join("") || "<p>No orders for this date.</p>"}</div></section>
   <aside><span>TOTAL PREP</span><h2>Kitchen quantities</h2><p>Combined automatically across the visible tickets.</p>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")}</aside></div>
- </main>`;
+ </main>${settingsOpen ? settingsPanel() : ""}${importOpen ? importPanel() : ""}`;
   bind();
+}
+function settingsPanel() {
+  return `<div class="overlay"><section class="settings-panel"><header><div><span>RESTAURANT CONTROL CENTER</span><h2>Settings & connections</h2><p>Free device handoffs are available now. Background ingestion needs a secure restaurant-owned bridge.</p></div><button id="close-settings" aria-label="Close settings">×</button></header><div class="settings-grid"><article><b>Restaurant profile</b><label>Display name<input id="restaurant-name" value="${state.restaurant}"></label><label>Kitchen timezone<input id="timezone" value="${state.settings.timezone}"></label><button id="save-profile">Save profile</button></article><article><b>WhatsApp</b><p>Share an order message directly to the installed app, or paste it here. This avoids unsafe personal-account scanning.</p><span class="status ready">Free handoff ready</span><div><button id="copy-template">Copy order template</button><a href="https://web.whatsapp.com" target="_blank">Open WhatsApp Web</a></div></article><article><b>Telegram</b><p>Telegram’s Bot API is free. A bot token must be stored by a secure server bridge—not in this browser.</p><label>Bot username<input id="telegram" placeholder="@restaurant_orders_bot" value="${state.settings.telegram}"></label><button id="save-telegram">Save bot identity</button></article><article><b>Email intake</b><p>Use a dedicated restaurant mailbox. IMAP/OAuth credentials remain server-side and are never saved in this page.</p><label>Order mailbox<input id="intake-email" type="email" placeholder="orders@restaurant.com" value="${state.settings.intakeEmail}"></label><button id="save-email">Save mailbox</button></article><article><b>SMS</b><p>Opens the device’s existing Messages application. Carrier messaging charges may still apply.</p><label>Restaurant SMS number<input id="sms-number" placeholder="+1 312 555 0100" value="${state.settings.smsNumber}"></label><button id="save-sms">Save number</button></article><article><b>Connection safety</b><p>No personal passwords, QR sessions, email passwords or bot secrets are stored in browser storage.</p><span class="status">Secure bridge not connected</span></article></div></section></div>`;
+}
+function importPanel() {
+  return `<div class="overlay"><section class="settings-panel import-panel"><header><div><span>FREE MESSAGE INTAKE</span><h2>Import an order message</h2><p>Paste or share a structured WhatsApp, Telegram, SMS or email order.</p></div><button id="close-import" aria-label="Close import">×</button></header><textarea id="import-text" rows="12" placeholder="Customer: Rao Family&#10;Phone: +1 312 555 0199&#10;Date: ${today()}&#10;Time: 6:30 PM&#10;Service: Delivery&#10;Address: Grand Hall&#10;Items: 100 Poori, 2 full tray Paneer curry">${importText}</textarea><footer><button id="cancel-import">Cancel</button><button id="create-order">Extract & add order</button></footer></section></div>`;
+}
+function addImportedOrder(text) {
+  const field = (name) => text.match(new RegExp(`(?:^|\\n)${name}\\s*:\\s*(.+)`, "i"))?.[1]?.trim() || "";
+  const itemsText = field("Items");
+  const items = itemsText.split(",").map((part) => part.trim()).filter(Boolean).map((part) => { const match=part.match(/^(\d+(?:\.\d+)?)\s+(.*)$/); return [Number(match?.[1]||1),"servings",match?.[2]||part,"Unassigned"] });
+  const customer=field("Customer")||field("Customer name"); if(!customer||!field("Date")||!items.length){alert("Include Customer, Date and Items fields.");return false}
+  state.orders.push({id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",status:"Confirmed",note:field("Notes")||field("Description"),items});state.date=field("Date");save();return true;
 }
 function ticket(o, staff) {
   return `<article class="ticket"><div class="ticket-head"><div><span>${o.meal}</span><h3>${o.customer}</h3></div><b>${o.time}</b></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${o.payment}</i></div><p>⌖ ${o.service === "delivery" ? o.address : "Customer pickup"} · ${o.phone}</p>${staff ? "" : `<div class="admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><select data-id="${o.id}" data-field="payment"><option ${o.payment === "unpaid" ? "selected" : ""}>unpaid</option><option ${o.payment === "paid" ? "selected" : ""}>paid</option></select></div>`}<ul>${o.items.map(([q, s, n, c]) => `<li><b>${q} × ${s}</b><span>${n}<small>${c}</small></span>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`).join("")}</ul><p class="note">${o.note}</p><footer><strong>${o.payment}</strong><a href="sms:${o.phone}">SMS</a><a href="https://wa.me/${o.phone.replace(/\D/g, "")}" target="_blank">WhatsApp</a><select data-id="${o.id}" data-field="status">${["Confirmed", "Preparing", "Ready", "Delivered"].map((s) => `<option ${o.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></footer></article>`;
@@ -128,6 +145,17 @@ function bind() {
     render();
   };
   document.querySelector("#refresh").onclick = render;
+  document.querySelector("#settings").onclick = () => { settingsOpen = true; render(); };
+  document.querySelector("#import").onclick = () => { importOpen = true; render(); };
+  document.querySelector("#close-settings")?.addEventListener("click",()=>{settingsOpen=false;render()});
+  document.querySelector("#close-import")?.addEventListener("click",()=>{importOpen=false;render()});
+  document.querySelector("#cancel-import")?.addEventListener("click",()=>{importOpen=false;render()});
+  document.querySelector("#save-profile")?.addEventListener("click",()=>{state.restaurant=document.querySelector("#restaurant-name").value.trim()||state.restaurant;state.settings.timezone=document.querySelector("#timezone").value.trim()||state.settings.timezone;save();settingsOpen=false;render()});
+  document.querySelector("#save-telegram")?.addEventListener("click",()=>{state.settings.telegram=document.querySelector("#telegram").value.trim();save();render()});
+  document.querySelector("#save-email")?.addEventListener("click",()=>{state.settings.intakeEmail=document.querySelector("#intake-email").value.trim();save();render()});
+  document.querySelector("#save-sms")?.addEventListener("click",()=>{state.settings.smsNumber=document.querySelector("#sms-number").value.trim();save();render()});
+  document.querySelector("#copy-template")?.addEventListener("click",async()=>{await navigator.clipboard.writeText(`Customer:\nPhone:\nDate: ${today()}\nTime:\nMeal:\nService: Pickup or Delivery\nAddress:\nItems:\nNotes:`);alert("Order template copied.")});
+  document.querySelector("#create-order")?.addEventListener("click",()=>{importText=document.querySelector("#import-text").value;if(addImportedOrder(importText)){importOpen=false;importText="";history.replaceState({},"",location.pathname);render()}});
   document.querySelector("#install").onclick = async () => {
     if (installPrompt) {
       installPrompt.prompt();
