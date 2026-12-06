@@ -1,6 +1,6 @@
 {
   "name": "caterings-log",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "Standalone catering operations, kitchen TV and customer coordination app",
   "main": "electron/main.cjs",
@@ -18,7 +18,8 @@
     "@capacitor/core": "^8.0.0",
     "express": "^5.1.0",
     "imapflow": "^1.0.195",
-    "mailparser": "^3.7.4"
+    "mailparser": "^3.7.4",
+    "read-excel-file": "^6.0.1"
   },
   "devDependencies": {
     "@capacitor/android": "^8.0.0",

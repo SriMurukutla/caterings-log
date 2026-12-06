@@ -38,6 +38,7 @@ function extractOrder(text, source = "message", sourceId = "") {
   const customer = field(text, "Customer") || field(text, "Customer name");
   const date = field(text, "Date");
   if (!customer || !date || !items.length) return null;
+  const equipment = field(text, "Equipment").split(/[,;]/).map((entry) => entry.trim()).filter(Boolean).map((entry) => { const match = entry.match(/^(\d+)\s*[x×]?\s*(.+)$/i); return { name: match?.[2] || entry, qty: Number(match?.[1] || 1) }; });
   return {
     id: randomUUID(), source, sourceId, customer,
     phone: field(text, "Phone") || field(text, "Contact"), date,
@@ -46,7 +47,7 @@ function extractOrder(text, source = "message", sourceId = "") {
     service: /delivery/i.test(field(text, "Service")) ? "delivery" : "pickup",
     address: field(text, "Address") || field(text, "Location"),
     payment: /paid/i.test(field(text, "Payment")) && !/unpaid/i.test(field(text, "Payment")) ? "paid" : "unpaid",
-    status: "Confirmed", note: field(text, "Notes") || field(text, "Description"), items,
+    status: "Confirmed", note: field(text, "Notes") || field(text, "Description"), items, equipment,
   };
 }
 async function ingest(text, source, sourceId) {
