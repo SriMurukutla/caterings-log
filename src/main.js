@@ -139,7 +139,28 @@ function addImportedOrder(text) {
   state.orders.push({id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",status:"Confirmed",note:field("Notes")||field("Description"),items});state.date=field("Date");save();return true;
 }
 function ticket(o, staff) {
-  return `<article class="ticket"><div class="ticket-head"><div><span>${o.meal}</span><h3>${o.customer}</h3></div><b>${o.time}</b></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${o.payment}</i></div><p>⌖ ${o.service === "delivery" ? o.address : "Customer pickup"} · ${o.phone}</p>${staff ? "" : `<div class="admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><select data-id="${o.id}" data-field="payment"><option ${o.payment === "unpaid" ? "selected" : ""}>unpaid</option><option ${o.payment === "paid" ? "selected" : ""}>paid</option></select></div>`}<ul>${o.items.map(([q, s, n, c]) => `<li><b>${q} × ${s}</b><span>${n}<small>${c}</small></span>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`).join("")}</ul><p class="note">${o.note}</p><footer><strong>${o.payment}</strong><a href="sms:${o.phone}">SMS</a><a href="https://wa.me/${o.phone.replace(/\D/g, "")}" target="_blank">WhatsApp</a><select data-id="${o.id}" data-field="status">${["Confirmed", "Preparing", "Ready", "Delivered"].map((s) => `<option ${o.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></footer></article>`;
+  const ticketNumber = String(state.orders.findIndex((order) => order.id === o.id) + 1).padStart(3, "0");
+  const due = dueLabel(o);
+  const tone = o.status === "Delivered" ? "done" : o.status === "Ready" ? "ready" : due.tone;
+  return `<article class="ticket ${tone}">
+    <header class="kds-head"><div><span class="order-number">#${ticketNumber}</span><span class="meal-tag">${o.meal}</span></div><div class="due"><small>${due.label}</small><b>${o.time}</b></div></header>
+    <div class="customer-line"><div><h3>${o.customer}</h3><p>${o.service === "delivery" ? `DELIVERY · ${o.address}` : "CUSTOMER PICKUP"}</p></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${o.payment}</i></div></div>
+    <div class="ticket-meta"><span>${o.phone || "No phone"}</span><strong>${o.status}</strong></div>
+    ${staff ? "" : `<div class="admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><select data-id="${o.id}" data-field="payment"><option ${o.payment === "unpaid" ? "selected" : ""}>unpaid</option><option ${o.payment === "paid" ? "selected" : ""}>paid</option></select></div>`}
+    <ol class="kds-items">${o.items.map(([q, s, n, c], index) => `<li><span class="item-index">${index + 1}</span><b>${q}</b><div><strong>${n}</strong><small>${s}${c ? ` · ${c}` : ""}</small></div>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`).join("")}</ol>
+    ${o.note ? `<p class="note"><b>NOTE</b>${o.note}</p>` : ""}
+    <div class="kds-actions">${o.status === "Confirmed" ? `<button data-order-action="Preparing" data-id="${o.id}">Start order</button>` : ""}${o.status === "Preparing" ? `<button class="primary" data-order-action="Ready" data-id="${o.id}">Mark ready</button>` : ""}${o.status === "Ready" ? `<button class="primary" data-order-action="Delivered" data-id="${o.id}">Complete</button>` : ""}${o.status === "Delivered" ? `<span class="complete-mark">✓ Completed</span>` : ""}<a href="sms:${o.phone}" aria-label="Text customer">SMS</a><a href="https://wa.me/${o.phone.replace(/\D/g, "")}" target="_blank" aria-label="Message customer on WhatsApp">WhatsApp</a></div>
+  </article>`;
+}
+function dueLabel(order) {
+  const parsed = new Date(`${order.date} ${order.time}`);
+  if (Number.isNaN(parsed.getTime())) return { label: "PROMISED", tone: "normal" };
+  const minutes = Math.round((parsed.getTime() - Date.now()) / 60000);
+  if (minutes < -15) return { label: `${Math.abs(minutes)} MIN LATE`, tone: "late" };
+  if (minutes < 0) return { label: "DUE NOW", tone: "warning" };
+  if (minutes <= 30) return { label: `DUE IN ${minutes} MIN`, tone: "warning" };
+  if (minutes < 180) return { label: `DUE IN ${Math.round(minutes / 5) * 5} MIN`, tone: "normal" };
+  return { label: new Date(`${order.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toUpperCase(), tone: "normal" };
 }
 let installPrompt;
 window.addEventListener("beforeinstallprompt", (e) => {
@@ -217,6 +238,10 @@ function bind() {
         render();
       }),
   );
+  document.querySelectorAll("[data-order-action]").forEach((button) => button.addEventListener("click", () => {
+    const order = state.orders.find((item) => item.id === button.dataset.id);
+    if (order) { order.status = button.dataset.orderAction; save(); render(); }
+  }));
 }
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register(new URL("./sw.js", location.href));
 window.addEventListener("keydown", (event) => {
