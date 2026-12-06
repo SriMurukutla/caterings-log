@@ -156,6 +156,7 @@ function dueLabel(order) {
   const parsed = new Date(`${order.date} ${order.time}`);
   if (Number.isNaN(parsed.getTime())) return { label: "PROMISED", tone: "normal" };
   const minutes = Math.round((parsed.getTime() - Date.now()) / 60000);
+  if (minutes < -180) return { label: "OVERDUE", tone: "late" };
   if (minutes < -15) return { label: `${Math.abs(minutes)} MIN LATE`, tone: "late" };
   if (minutes < 0) return { label: "DUE NOW", tone: "warning" };
   if (minutes <= 30) return { label: `DUE IN ${minutes} MIN`, tone: "warning" };
