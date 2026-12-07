@@ -22,68 +22,8 @@ const today = () =>
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
-const seed = [
-  {
-    id: "patel",
-    customer: "Patel Family Celebration",
-    phone: "+1 312 555 0101",
-    date: today(),
-    time: "8:00 AM",
-    meal: "Breakfast",
-    service: "delivery",
-    address: "Lakeside Banquet Hall",
-    payment: "paid",
-    totalCents: 42500,
-    amountPaidCents: 42500,
-    status: "Ready",
-    note: "Coconut chutney separately; setup by 7:30 AM.",
-    items: [
-      [120, "pieces", "Idly", "Meena · Steam"],
-      [80, "pieces", "Vada", "Ravi · Fry"],
-      [45, "pieces", "Masala dosa", "Arjun · Dosa"],
-    ],
-  },
-  {
-    id: "horizon",
-    customer: "Horizon Technologies",
-    phone: "+1 312 555 0102",
-    date: today(),
-    time: "12:15 PM",
-    meal: "Lunch",
-    service: "delivery",
-    address: "200 West Adams Street",
-    payment: "unpaid",
-    totalCents: 61250,
-    amountPaidCents: 0,
-    status: "Preparing",
-    note: "Label vegetarian dishes and include serving spoons.",
-    items: [
-      [90, "pieces", "Poori", "Suresh · Breads"],
-      [3, "full tray", "Paneer curry", "Anita · Main"],
-      [2, "full tray", "Vegetable biryani", "Farah · Rice"],
-      [75, "pieces", "Gulab jamun", "Meena · Sweets"],
-    ],
-  },
-  {
-    id: "maya",
-    customer: "Maya Graduation Tea",
-    phone: "+1 312 555 0103",
-    date: today(),
-    time: "4:30 PM",
-    meal: "Snacks",
-    service: "pickup",
-    address: "",
-    payment: "paid",
-    totalCents: 33250,
-    amountPaidCents: 33250,
-    status: "Confirmed",
-    note: "Customer will collect at 4:00 PM.",
-    items: [
-      [140, "pieces", "Samosa", "Ravi · Snacks"],
-      [120, "8 oz", "Masala chai", "Kiran · Beverages"],
-    ],
-  },
-];
+function demoOrders(count=10){const customers=["Patel Family Celebration","Horizon Technologies","Maya Graduation Tea","Rao Anniversary","Lakshmi Wedding Party","Metro Medical Team","Sharma Housewarming","Lotus Cultural Society","Greenwood School","Iyer Birthday Dinner"],times=["7:30 AM","9:00 AM","10:45 AM","12:00 PM","1:30 PM","3:00 PM","4:30 PM","5:45 PM","7:00 PM","8:15 PM"],meals=["Breakfast","Breakfast","Brunch","Lunch","Lunch","Snacks","Snacks","Dinner","Dinner","Dinner"],addresses=["Lakeside Banquet Hall","200 West Adams Street","Restaurant pickup counter","Rosewood Ballroom","Grand Pavilion","North Medical Center","Oak Creek Clubhouse","Plano Community Hall","Greenwood Campus","Crystal Garden Venue"],menu=[["Idly","pieces","Meena · Steam"],["Vada","pieces","Ravi · Fry"],["Poori","pieces","Suresh · Breads"],["Paneer curry","full tray","Anita · Main"],["Vegetable biryani","full tray","Farah · Rice"],["Samosa","pieces","Ravi · Snacks"],["Masala chai","8 oz","Kiran · Beverages"],["Butter naan","pieces","Suresh · Tandoor"],["Dal makhani","full tray","Anita · Main"],["Gulab jamun","pieces","Meena · Sweets"]],notes=["Mild spice; label allergens.","Include serving spoons.","Pack chutney separately.","Call on arrival.","Use the side delivery entrance.","Customer pickup; keep hot.","No onion in one tray.","Setup requested before service.","Add disposable plates.","Confirm headcount by phone."];return Array.from({length:count},(_,i)=>{const service=i%3===2?"pickup":"delivery",totalCents=(28000+i*4750),paidMode=i%3,amountPaidCents=paidMode===0?totalCents:paidMode===1?Math.round(totalCents*.45):0,start=(i*2)%menu.length,items=Array.from({length:2+(i%3)},(__,j)=>{const [name,size,chef]=menu[(start+j)%menu.length],tray=size.includes("tray");return [tray?1+(i+j)%4:40+((i*17+j*23)%121),size,name,chef];});return {id:`demo-today-${i+1}`,customer:customers[i%customers.length],phone:`+1 312 555 ${String(1101+i).padStart(4,"0")}`,date:today(),time:times[i],meal:meals[i],service,address:service==="delivery"?addresses[i]:"",payment:amountPaidCents>=totalCents?"paid":amountPaidCents>0?"partial":"unpaid",totalCents,amountPaidCents,status:["Confirmed","Preparing","Ready"][i%3],note:notes[i],items,equipment:i%4===0?[{name:"Chafing dish",qty:2+(i%3)},{name:"Serving spoon",qty:3}]:[]};});}
+const seed = demoOrders(10);
 let state = JSON.parse(
   localStorage.getItem("caterings-log-state") || "null",
 ) || {
@@ -106,10 +46,11 @@ state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "",
 state.settings.autoIntake ??= true;
 state.settings.deliveryBufferMinutes ??= 60;
 state.settings.whatsappMode ??= "cloud";
-state.settings.adminPinHash ??= "";
+state.settings.adminPinHash ||= "91b4d142823f7d20c5f08df69122de43f35f057a988d9619f6d3138485c9a203";
 state.settings.display ||= { font: "system", scale: 1, brightness: 1, weight: 700, underline: false, letterSpacing: 0, lineHeight: 1.25, highContrast: false };
 state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) => names.map((name) => ({ category, name, price: "", unit: "" })));
 state.equipmentCatalog ||= EQUIPMENT_CATALOG;
+if(!state.orders.length||state.orders.every(order=>["patel","horizon","maya"].includes(order.id))){state.orders=seed;state.date=today();}
 state.orders.forEach((order) => { order.equipment ||= []; });
 state.orders.forEach((order) => { order.totalCents ??= Math.round(order.items.reduce((sum, [qty]) => sum + Number(qty || 0) * 1.25, 0) * 100); order.amountPaidCents ??= order.payment === "paid" ? order.totalCents : 0; normalizePayment(order); });
 state.reportRange ||= "day";
@@ -160,6 +101,7 @@ function render() {
 function settingsPanel() {
   return `<div class="overlay"><section class="settings-panel"><header><div><span>RESTAURANT CONTROL CENTER</span><h2>Settings & automatic intake</h2><p>Connect once. New messages are extracted, deduplicated and synchronized automatically.</p></div><button id="close-settings" aria-label="Close settings">×</button></header><div class="settings-grid">
   <article><b>Restaurant profile</b><label>Display name<input id="restaurant-name" value="${state.restaurant}"></label><label>Kitchen timezone<input id="timezone" value="${state.settings.timezone}"></label><label>Delivery preparation buffer (minutes)<input id="delivery-buffer" type="number" min="0" max="360" value="${state.settings.deliveryBufferMinutes}"></label><button id="save-profile">Save profile</button></article>
+  <article><b>Admin security</b><p>The initial six-digit PIN is <b>000000</b>. Change it after the first login.</p><label>Current PIN<input id="current-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></label><label>New six-digit PIN<input id="new-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label>Confirm new PIN<input id="confirm-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><small id="pin-settings-error" class="settings-error" role="alert"></small><button id="change-admin-pin">Change admin PIN</button><button id="regenerate-demo">Generate 10 randomized orders for today</button></article>
   <article><b>Menu catalog</b><p>${state.menuCatalog.length} verified public menu items are loaded. Import your private curries and pricing from Excel.</p><label class="file-button">Import Excel / CSV<input id="menu-import" type="file" accept=".xlsx,.xls,.csv"></label><small>Columns: Category, Item, Price, Unit. Matching names are updated.</small><button id="export-menu">Download catalog template</button></article>
   <article><b>Automatic Order Bridge</b><p>Runs continuously on your restaurant server or MURUDEV SSD. Secrets remain there, never on kitchen screens.</p><label>Bridge address<input id="bridge-url" placeholder="https://orders.restaurant.com" value="${state.settings.bridgeUrl}"></label><label>Device access key<input id="bridge-key" type="password" value="${state.settings.bridgeKey}"></label><label class="toggle"><input id="auto-intake" type="checkbox" ${state.settings.autoIntake ? "checked" : ""}>Automatically sync new orders</label><div><button id="save-bridge">Save & test</button><span class="status ${bridgeStatus.startsWith("Connected") ? "ready" : ""}">${bridgeStatus}</span></div></article>
   <article><b>WhatsApp connections</b><p>Choose how this restaurant receives WhatsApp orders.</p><label>Connection method<select id="whatsapp-mode"><option value="cloud" ${state.settings.whatsappMode === "cloud" ? "selected" : ""}>Meta WhatsApp Business Cloud · automatic</option><option value="provider" ${state.settings.whatsappMode === "provider" ? "selected" : ""}>Existing Business provider · automatic</option><option value="share" ${state.settings.whatsappMode === "share" ? "selected" : ""}>Share message to app · free fallback</option><option value="web" ${state.settings.whatsappMode === "web" ? "selected" : ""}>WhatsApp Web · replies only</option></select></label><div class="connection-list"><span><b>Recommended</b> Official Cloud webhook extracts orders automatically.</span><span>Provider webhook supports an existing restaurant business number.</span><span>Phone Share sends a selected message into Caterings Log without copying.</span><span>Personal QR/session scraping is not supported because it risks account suspension.</span></div><button id="save-whatsapp-mode">Save connection method</button><span class="status">Bridge configuration required for automatic modes</span></article>
@@ -279,6 +221,8 @@ function bind() {
   document.querySelector("#close-import")?.addEventListener("click",()=>{importOpen=false;render()});
   document.querySelector("#cancel-import")?.addEventListener("click",()=>{importOpen=false;render()});
   document.querySelector("#save-profile")?.addEventListener("click",()=>{state.restaurant=document.querySelector("#restaurant-name").value.trim()||state.restaurant;state.settings.timezone=document.querySelector("#timezone").value.trim()||state.settings.timezone;state.settings.deliveryBufferMinutes=Number(document.querySelector("#delivery-buffer").value||60);save();settingsOpen=false;render()});
+  document.querySelector("#change-admin-pin")?.addEventListener("click",async()=>{const current=document.querySelector("#current-admin-pin").value,newPin=document.querySelector("#new-admin-pin").value,confirm=document.querySelector("#confirm-admin-pin").value,error=document.querySelector("#pin-settings-error");if(await pinHash(current)!==state.settings.adminPinHash){error.textContent="Current PIN is incorrect.";return;}if(!/^\d{6}$/.test(newPin)){error.textContent="New PIN must contain exactly six digits.";return;}if(newPin!==confirm){error.textContent="New PINs do not match.";return;}state.settings.adminPinHash=await pinHash(newPin);save();error.classList.add("success");error.textContent="PIN changed successfully.";document.querySelector("#current-admin-pin").value="";document.querySelector("#new-admin-pin").value="";document.querySelector("#confirm-admin-pin").value="";});
+  document.querySelector("#regenerate-demo")?.addEventListener("click",()=>{state.orders=demoOrders(10);state.date=today();save();settingsOpen=false;render();});
   document.querySelector("#save-telegram")?.addEventListener("click",()=>{state.settings.telegram=document.querySelector("#telegram").value.trim();save();render()});
   document.querySelector("#save-email")?.addEventListener("click",()=>{state.settings.intakeEmail=document.querySelector("#intake-email").value.trim();save();render()});
   document.querySelector("#save-sms")?.addEventListener("click",()=>{state.settings.smsNumber=document.querySelector("#sms-number").value.trim();save();render()});
