@@ -86,6 +86,10 @@ let state = JSON.parse(
   date: today(),
   orders: seed,
 };
+const requestedView = new URLSearchParams(location.search).get("view");
+const installedApp = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true || navigator.userAgent.includes("Electron") || window.Capacitor?.isNativePlatform?.();
+if (installedApp || requestedView === "staff") { state.role = "staff"; state.date = today(); }
+if (!installedApp && requestedView === "admin") state.role = "admin";
 const save = () =>
   localStorage.setItem("caterings-log-state", JSON.stringify(state));
 const money = (n) =>
@@ -115,11 +119,17 @@ function prep(orders) {
 }
 function render() {
   const staff = state.role === "staff",
-    orders = state.orders.filter((o) => !state.date || o.date === state.date),
+    displayDate = staff ? today() : state.date,
+    orders = state.orders.filter((o) => !displayDate || o.date === displayDate),
     totals = prep(orders),
     currentMonth = today().slice(0, 7),
     monthlyOrders = state.orders.filter((order) => String(order.date).startsWith(currentMonth)).length,
     deliveredTotal = state.orders.filter((order) => order.status === "Delivered").length;
+  if (staff) {
+    document.querySelector("#app").innerHTML = `<main class="kds-screen"><header class="kds-day-title"><div><span>KITCHEN DISPLAY</span><h1>${new Date(`${today()}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1></div><div><b>${orders.length}</b><span>today’s orders</span></div></header><div class="layout kds-layout"><section class="board"><div class="orders">${orders.map((o) => ticket(o, true)).join("") || `<div class="empty-kds"><h2>No catering orders today</h2><p>New confirmed orders will appear automatically.</p></div>`}</div></section><aside><span>TODAY’S CONSOLIDATED PREP</span><h2>Required quantities</h2>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("") || `<p>No preparation items yet.</p>`}</aside></div></main>`;
+    bind();
+    return;
+  }
   document.querySelector("#app").innerHTML = `<main>
   <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="import">Import message</button><button id="settings">Settings & connections</button><button id="role">${staff ? "Staff view" : "Admin view"}</button></div></header>
   <nav><button data-date="" class="${!state.date ? "active" : ""}">Upcoming</button><button data-date="${today()}" class="${state.date === today() ? "active" : ""}">Today</button><input id="date" type="date" value="${state.date}"><button id="refresh">Refresh</button></nav>
@@ -205,6 +215,10 @@ window.addEventListener("beforeinstallprompt", (e) => {
   installPrompt = e;
 });
 function bind() {
+  if (state.role === "staff") {
+    document.querySelectorAll("[data-order-action]").forEach((button) => button.addEventListener("click", () => { const order=state.orders.find((item)=>item.id===button.dataset.id);if(order){order.status=button.dataset.orderAction;save();render();} }));
+    return;
+  }
   document.querySelectorAll("[data-date]").forEach(
     (b) =>
       (b.onclick = () => {
