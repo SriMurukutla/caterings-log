@@ -15,13 +15,15 @@ const MENU_CATALOG = {
   "Pickles & Powders": ["Avakaya Pickle", "Velluli Avakaya Pickle", "Gongura Pickle", "Usirikaya Pachadi", "Nimmakaya Pickle", "Dabbakaya Pickle", "Tomato Pickle", "Cauliflower Pickle", "Kandi Podi", "Peanut Powder", "Pappula Podi"],
 };
 
+let internetClockOffsetMs = 0;
+const kitchenNow = () => new Date(Date.now() + internetClockOffsetMs);
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(kitchenNow());
 function demoOrders(count=10){const customers=["Patel Family Celebration","Horizon Technologies","Maya Graduation Tea","Rao Anniversary","Lakshmi Wedding Party","Metro Medical Team","Sharma Housewarming","Lotus Cultural Society","Greenwood School","Iyer Birthday Dinner"],times=["7:30 AM","9:00 AM","10:45 AM","12:00 PM","1:30 PM","3:00 PM","4:30 PM","5:45 PM","7:00 PM","8:15 PM"],meals=["Breakfast","Breakfast","Brunch","Lunch","Lunch","Snacks","Snacks","Dinner","Dinner","Dinner"],addresses=["Lakeside Banquet Hall","200 West Adams Street","Restaurant pickup counter","Rosewood Ballroom","Grand Pavilion","North Medical Center","Oak Creek Clubhouse","Plano Community Hall","Greenwood Campus","Crystal Garden Venue"],menu=[["Idly","pieces","Meena · Steam"],["Vada","pieces","Ravi · Fry"],["Poori","pieces","Suresh · Breads"],["Paneer curry","full tray","Anita · Main"],["Vegetable biryani","full tray","Farah · Rice"],["Samosa","pieces","Ravi · Snacks"],["Masala chai","8 oz","Kiran · Beverages"],["Butter naan","pieces","Suresh · Tandoor"],["Dal makhani","full tray","Anita · Main"],["Gulab jamun","pieces","Meena · Sweets"]],notes=["Mild spice; label allergens.","Include serving spoons.","Pack chutney separately.","Call on arrival.","Use the side delivery entrance.","Customer pickup; keep hot.","No onion in one tray.","Setup requested before service.","Add disposable plates.","Confirm headcount by phone."];return Array.from({length:count},(_,i)=>{const service=i%3===2?"pickup":"delivery",totalCents=(28000+i*4750),paidMode=i%3,amountPaidCents=paidMode===0?totalCents:paidMode===1?Math.round(totalCents*.45):0,start=(i*2)%menu.length,items=Array.from({length:2+(i%3)},(__,j)=>{const [name,size,chef]=menu[(start+j)%menu.length],tray=size.includes("tray");return [tray?1+(i+j)%4:40+((i*17+j*23)%121),size,name,chef];});return {id:`demo-today-${i+1}`,customer:customers[i%customers.length],phone:`+1 312 555 ${String(1101+i).padStart(4,"0")}`,date:today(),time:times[i],meal:meals[i],service,address:service==="delivery"?addresses[i]:"",payment:amountPaidCents>=totalCents?"paid":amountPaidCents>0?"partial":"unpaid",totalCents,amountPaidCents,status:["Confirmed","Preparing","Ready"][i%3],note:notes[i],items,equipment:i%4===0?[{name:"Chafing dish",qty:2+(i%3)},{name:"Serving spoon",qty:3}]:[]};});}
 const seed = demoOrders(10);
 let state = JSON.parse(
@@ -60,6 +62,7 @@ let adminPinOpen = false;
 let displayOpen = false;
 let importOpen = new URLSearchParams(location.search).get("shared") === "1";
 let importText = new URLSearchParams(location.search).get("text") || "";
+let lastTvWindowSignature = "";
 function prep(orders) {
   const map = new Map();
   orders
@@ -69,6 +72,72 @@ function prep(orders) {
       map.set(key, (map.get(key) || 0) + qty);
     });
   return [...map].map(([key, qty]) => ({ qty, parts: key.split("|") }));
+}
+function dateKey(date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: state.settings.timezone || "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+function addDays(key, amount) {
+  const date = new Date(`${key}T12:00:00`);
+  date.setDate(date.getDate() + amount);
+  return dateKey(date);
+}
+function kitchenHour() {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: state.settings.timezone || "America/Chicago", hour: "2-digit", hourCycle: "h23" }).format(kitchenNow()));
+}
+function kitchenMinutes() {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: state.settings.timezone || "America/Chicago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(kitchenNow());
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return Number(value.hour) * 60 + Number(value.minute);
+}
+function visibleOnKitchenTV(order) {
+  if (order.date !== today()) return true;
+  const cutoff = { breakfast: 10 * 60, brunch: 12 * 60, lunch: 14 * 60, snacks: 17 * 60, dinner: 23 * 60 }[String(order.meal || "").toLowerCase()];
+  return cutoff == null || kitchenMinutes() < cutoff;
+}
+function tvWindowSignature() {
+  const dates = visiblePreparationDates();
+  return `${today()}|${state.orders.filter((order) => dates.includes(order.date) && visibleOnKitchenTV(order)).map((order) => order.id).join(",")}`;
+}
+function visiblePreparationDates() {
+  const current = today();
+  return kitchenHour() >= 12 ? [current, addDays(current, 1)] : [current];
+}
+function startOfKitchenWeek() {
+  const current = new Date(`${today()}T12:00:00`);
+  const weekday = current.getDay();
+  current.setDate(current.getDate() - (weekday === 0 ? 6 : weekday - 1));
+  return dateKey(current);
+}
+function weekOrders() {
+  const monday = startOfKitchenWeek();
+  const sunday = addDays(monday, 6);
+  return state.orders.filter((order) => order.date >= monday && order.date <= sunday);
+}
+function dayLabel(key) {
+  const current = today();
+  const relation = key === current ? "TODAY" : key === addDays(current, 1) ? "TOMORROW PREP" : "SERVICE DAY";
+  const full = new Date(`${key}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  return { relation, full };
+}
+async function syncInternetClock() {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const zone = encodeURIComponent(state.settings.timezone || "America/Chicago");
+    const response = await fetch(`https://worldtimeapi.org/api/timezone/${zone}`, { cache: "no-store", signal: controller.signal });
+    clearTimeout(timer);
+    if (!response.ok) throw new Error("time service unavailable");
+    const payload = await response.json();
+    const serverTime = Date.parse(payload.datetime);
+    if (Number.isFinite(serverTime)) internetClockOffsetMs = serverTime - Date.now();
+  } catch { internetClockOffsetMs = 0; }
+  updateKitchenClock();
+}
+function updateKitchenClock() {
+  const clock = document.querySelector("#internet-clock");
+  const date = document.querySelector("#internet-date");
+  if (clock) clock.textContent = new Intl.DateTimeFormat("en-US", { timeZone: state.settings.timezone || "America/Chicago", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(kitchenNow());
+  if (date) date.textContent = new Intl.DateTimeFormat("en-US", { timeZone: state.settings.timezone || "America/Chicago", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(kitchenNow());
 }
 function normalizePayment(order) { order.totalCents=Math.max(0,Number(order.totalCents||0));order.amountPaidCents=Math.max(0,Math.min(order.totalCents,Number(order.amountPaidCents||0)));order.payment=order.totalCents>0&&order.amountPaidCents>=order.totalCents?"paid":order.amountPaidCents>0?"partial":"unpaid";return order; }
 function paymentLabel(order){normalizePayment(order);const balance=Math.max(0,order.totalCents-order.amountPaidCents);if(order.payment==="paid")return "Payment complete";if(order.payment==="partial")return `Remaining balance ${money(balance/100)}`;return `Unpaid · ${money(order.totalCents/100)}`;}
@@ -83,7 +152,11 @@ function render() {
     deliveredTotal = state.orders.filter((order) => order.status === "Delivered").length;
   if (staff) {
     const view=state.settings.display;
-    document.querySelector("#app").innerHTML = `<main class="kds-screen ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY</span><h1>${new Date(`${today()}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1></div><div class="kds-header-actions"><div><b>${orders.length}</b><span>today’s orders</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board"><div class="orders">${orders.map((o) => ticket(o, true)).join("") || `<div class="empty-kds"><h2>No catering orders today</h2><p>New confirmed orders will appear automatically.</p></div>`}</div></section><aside><span>TODAY’S CONSOLIDATED PREP</span><h2>Required quantities</h2>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("") || `<p>No preparation items yet.</p>`}</aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
+    const preparationDates=visiblePreparationDates(), preparationOrders=state.orders.filter((order)=>preparationDates.includes(order.date)&&visibleOnKitchenTV(order)), weekly=prep(weekOrders()), monday=startOfKitchenWeek(), sunday=addDays(monday,6);
+    const daySections=preparationDates.map((key)=>{const dayOrders=preparationOrders.filter((order)=>order.date===key),label=dayLabel(key);return `<section class="kds-day-section"><header><div><span>${label.relation}</span><h2>${label.full}</h2></div><b>${dayOrders.length} order${dayOrders.length===1?"":"s"}</b></header><div class="orders">${dayOrders.map((order)=>ticket(order,true)).join("")||`<div class="empty-kds"><h2>No orders for this day</h2><p>Confirmed orders will appear automatically.</p></div>`}</div></section>`}).join("");
+    document.querySelector("#app").innerHTML = `<main class="kds-screen ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY · INTERNET TIME</span><h1 id="internet-date"></h1></div><div class="kds-header-actions"><div class="live-clock"><b id="internet-clock"></b><span>${preparationOrders.length} visible prep orders</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board kds-days">${daySections}</section><aside class="weekly-prep"><span>MONDAY–SUNDAY ITEM TOTALS</span><h2>Weekly preparation</h2><p>${new Date(`${monday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(`${sunday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</p>${weekly.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No items scheduled this week.</p>`}</aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
+    lastTvWindowSignature=tvWindowSignature();
+    updateKitchenClock();
     bind();
     return;
   }
@@ -304,8 +377,12 @@ window.addEventListener("keydown", (event) => {
   if (candidates[0]) { event.preventDefault(); candidates[0].item.focus(); }
 });
 render();
+syncInternetClock();
+setInterval(updateKitchenClock, 1000);
+setInterval(() => { if (state.role === "staff" && tvWindowSignature() !== lastTvWindowSignature) render(); }, 30000);
+setInterval(syncInternetClock, 60 * 60 * 1000);
 setInterval(() => {
   if (document.visibilityState === "visible") syncFromBridge();
 }, 30000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncFromBridge(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { syncFromBridge(); syncInternetClock(); } });
 syncFromBridge();
