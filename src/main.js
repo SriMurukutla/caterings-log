@@ -25,7 +25,8 @@ const today = () =>
     day: "2-digit",
   }).format(kitchenNow());
 function demoOrders(count=10){const customers=["Patel Family Celebration","Horizon Technologies","Maya Graduation Tea","Rao Anniversary","Lakshmi Wedding Party","Metro Medical Team","Sharma Housewarming","Lotus Cultural Society","Greenwood School","Iyer Birthday Dinner"],times=["7:30 AM","9:00 AM","10:45 AM","12:00 PM","1:30 PM","3:00 PM","4:30 PM","5:45 PM","7:00 PM","8:15 PM"],meals=["Breakfast","Breakfast","Brunch","Lunch","Lunch","Snacks","Snacks","Dinner","Dinner","Dinner"],addresses=["Lakeside Banquet Hall","200 West Adams Street","Restaurant pickup counter","Rosewood Ballroom","Grand Pavilion","North Medical Center","Oak Creek Clubhouse","Plano Community Hall","Greenwood Campus","Crystal Garden Venue"],menu=[["Idly","pieces","Meena · Steam"],["Vada","pieces","Ravi · Fry"],["Poori","pieces","Suresh · Breads"],["Paneer curry","full tray","Anita · Main"],["Vegetable biryani","full tray","Farah · Rice"],["Samosa","pieces","Ravi · Snacks"],["Masala chai","8 oz","Kiran · Beverages"],["Butter naan","pieces","Suresh · Tandoor"],["Dal makhani","full tray","Anita · Main"],["Gulab jamun","pieces","Meena · Sweets"]],notes=["Mild spice; label allergens.","Include serving spoons.","Pack chutney separately.","Call on arrival.","Use the side delivery entrance.","Customer pickup; keep hot.","No onion in one tray.","Setup requested before service.","Add disposable plates.","Confirm headcount by phone."];return Array.from({length:count},(_,i)=>{const service=i%3===2?"pickup":"delivery",totalCents=(28000+i*4750),paidMode=i%3,amountPaidCents=paidMode===0?totalCents:paidMode===1?Math.round(totalCents*.45):0,start=(i*2)%menu.length,items=Array.from({length:2+(i%3)},(__,j)=>{const [name,size,chef]=menu[(start+j)%menu.length],tray=size.includes("tray");return [tray?1+(i+j)%4:40+((i*17+j*23)%121),size,name,chef];});return {id:`demo-today-${i+1}`,customer:customers[i%customers.length],phone:`+1 312 555 ${String(1101+i).padStart(4,"0")}`,date:today(),time:times[i],meal:meals[i],service,address:service==="delivery"?addresses[i]:"",payment:amountPaidCents>=totalCents?"paid":amountPaidCents>0?"partial":"unpaid",totalCents,amountPaidCents,status:["Confirmed","Preparing","Ready"][i%3],note:notes[i],items,equipment:i%4===0?[{name:"Chafing dish",qty:2+(i%3)},{name:"Serving spoon",qty:3}]:[]};});}
-const seed = demoOrders(10);
+function demoDietOrders(count=10){const orders=demoOrders(count).map(normalizeDietOrder);if(orders[0])orders[0].diet={onion:false,garlic:false};if(orders[6]?.items[0])orders[6].items[0][4]={onion:false,garlic:false};return orders;}
+const seed = demoDietOrders(10);
 let state = JSON.parse(
   localStorage.getItem("caterings-log-state") || "null",
 ) || {
@@ -54,7 +55,7 @@ state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) =
 state.equipmentCatalog ||= EQUIPMENT_CATALOG;
 if(!state.orders.length||state.orders.every(order=>["patel","horizon","maya"].includes(order.id))){state.orders=seed;state.date=today();}
 state.orders.forEach((order) => { order.equipment ||= []; });
-state.orders.forEach((order) => { order.totalCents ??= Math.round(order.items.reduce((sum, [qty]) => sum + Number(qty || 0) * 1.25, 0) * 100); order.amountPaidCents ??= order.payment === "paid" ? order.totalCents : 0; normalizePayment(order); });
+state.orders.forEach((order) => { const wasMissing=!order.diet;normalizeDietOrder(order);if(wasMissing&&order.id==="demo-today-1")order.diet={onion:false,garlic:false};if(wasMissing&&order.id==="demo-today-7"&&order.items[0])order.items[0][4]={onion:false,garlic:false};order.totalCents ??= Math.round(order.items.reduce((sum, [qty]) => sum + Number(qty || 0) * 1.25, 0) * 100); order.amountPaidCents ??= order.payment === "paid" ? order.totalCents : 0; normalizePayment(order); });
 state.reportRange ||= "day";
 let bridgeStatus = "Not connected";
 let settingsOpen = false;
@@ -63,6 +64,7 @@ let displayOpen = false;
 let importOpen = new URLSearchParams(location.search).get("shared") === "1";
 let importText = new URLSearchParams(location.search).get("text") || "";
 let lastTvWindowSignature = "";
+let tvPage = 0;
 function prep(orders) {
   const map = new Map();
   orders
@@ -72,6 +74,23 @@ function prep(orders) {
       map.set(key, (map.get(key) || 0) + qty);
     });
   return [...map].map(([key, qty]) => ({ qty, parts: key.split("|") }));
+}
+function normalizeDietOrder(order) {
+  order.diet ||= { onion: true, garlic: true };
+  order.diet.onion ??= true;
+  order.diet.garlic ??= true;
+  order.items = (order.items || []).map((item) => { item[4] ||= { onion: null, garlic: null }; return item; });
+  return order;
+}
+function itemDiet(order, item) {
+  normalizeDietOrder(order);
+  return { onion: item[4].onion ?? order.diet.onion, garlic: item[4].garlic ?? order.diet.garlic };
+}
+function dietaryLabel(order) {
+  const values = order.items.map((item) => itemDiet(order, item));
+  const allFree = values.every((item) => !item.onion && !item.garlic);
+  const allIncluded = values.every((item) => item.onion || item.garlic);
+  return allFree ? { className: "diet-free", text: "NO ONION · NO GARLIC" } : allIncluded ? { className: "diet-alert", text: "ONION / GARLIC INCLUDED" } : { className: "diet-mixed", text: "MIXED DIETARY PREPARATION" };
 }
 function dateKey(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: state.settings.timezone || "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
@@ -90,9 +109,7 @@ function kitchenMinutes() {
   return Number(value.hour) * 60 + Number(value.minute);
 }
 function visibleOnKitchenTV(order) {
-  if (order.date !== today()) return true;
-  const cutoff = { breakfast: 10 * 60, brunch: 12 * 60, lunch: 14 * 60, snacks: 17 * 60, dinner: 23 * 60 }[String(order.meal || "").toLowerCase()];
-  return cutoff == null || kitchenMinutes() < cutoff;
+  return visiblePreparationDates().includes(order.date);
 }
 function tvWindowSignature() {
   const dates = visiblePreparationDates();
@@ -100,7 +117,7 @@ function tvWindowSignature() {
 }
 function visiblePreparationDates() {
   const current = today();
-  return kitchenHour() >= 12 ? [current, addDays(current, 1)] : [current];
+  return kitchenHour() >= 13 ? [current, addDays(current, 1)] : [current];
 }
 function startOfKitchenWeek() {
   const current = new Date(`${today()}T12:00:00`);
@@ -152,9 +169,10 @@ function render() {
     deliveredTotal = state.orders.filter((order) => order.status === "Delivered").length;
   if (staff) {
     const view=state.settings.display;
-    const preparationDates=visiblePreparationDates(), preparationOrders=state.orders.filter((order)=>preparationDates.includes(order.date)&&visibleOnKitchenTV(order)), weekly=prep(weekOrders()), monday=startOfKitchenWeek(), sunday=addDays(monday,6);
-    const daySections=preparationDates.map((key)=>{const dayOrders=preparationOrders.filter((order)=>order.date===key),label=dayLabel(key);return `<section class="kds-day-section"><header><div><span>${label.relation}</span><h2>${label.full}</h2></div><b>${dayOrders.length} order${dayOrders.length===1?"":"s"}</b></header><div class="orders">${dayOrders.map((order)=>ticket(order,true)).join("")||`<div class="empty-kds"><h2>No orders for this day</h2><p>Confirmed orders will appear automatically.</p></div>`}</div></section>`}).join("");
-    document.querySelector("#app").innerHTML = `<main class="kds-screen ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY · INTERNET TIME</span><h1 id="internet-date"></h1></div><div class="kds-header-actions"><div class="live-clock"><b id="internet-clock"></b><span>${preparationOrders.length} visible prep orders</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board kds-days">${daySections}</section><aside class="weekly-prep"><span>MONDAY–SUNDAY ITEM TOTALS</span><h2>Weekly preparation</h2><p>${new Date(`${monday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(`${sunday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</p>${weekly.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No items scheduled this week.</p>`}</aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
+    const preparationDates=visiblePreparationDates(), preparationOrders=state.orders.filter((order)=>preparationDates.includes(order.date)).sort((a,b)=>new Date(`${a.date} ${a.time}`).getTime()-new Date(`${b.date} ${b.time}`).getTime()), todayOrders=preparationOrders.filter((order)=>order.date===today()), weekly=prep(weekOrders()), daily=prep(todayOrders), monday=startOfKitchenWeek(), sunday=addDays(monday,6), pageSize=window.innerHeight<900?2:4, pageCount=Math.max(1,Math.ceil(preparationOrders.length/pageSize));if(tvPage>=pageCount)tvPage=0;const pageOrders=preparationOrders.slice(tvPage*pageSize,(tvPage+1)*pageSize),itemLines=pageOrders.reduce((sum,order)=>sum+order.items.length,0),autoScale=pageOrders.length>2||itemLines>10?.84:1,ticketColumns=2,density=autoScale<1?"density-compact":"density-normal";
+    const daySections=preparationDates.map((key)=>{const dayOrders=pageOrders.filter((order)=>order.date===key);if(!dayOrders.length)return "";const label=dayLabel(key);return `<section class="kds-day-section"><header><div><span>${label.relation}</span><h2>${label.full}</h2></div><b>${dayOrders.length} shown</b></header><div class="orders">${dayOrders.map((order)=>ticket(order,true)).join("")}</div></section>`}).join("")||`<section class="kds-day-section"><div class="empty-kds"><h2>No orders for today</h2><p>Confirmed orders will appear automatically.</p></div></section>`;
+    const dailySummary=`<section class="daily-consolidated"><header><span>TODAY’S CONSOLIDATED ITEMS</span><b>${daily.length} preparation lines</b></header><div>${daily.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No preparation items remaining today.</p>`}</div></section>`;
+    document.querySelector("#app").innerHTML = `<main class="kds-screen ${density} ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale*autoScale};--ticket-cols:${ticketColumns};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY · INTERNET TIME</span><h1 id="internet-date"></h1></div><div class="tv-page-status">${pageCount>1?`PAGE ${tvPage+1} OF ${pageCount} · AUTO ROTATION`:"ALL TICKETS SHOWN"}</div><div class="kds-header-actions"><div class="live-clock"><b id="internet-clock"></b><span>${preparationOrders.length} tickets in rotation</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board kds-days">${daySections}${dailySummary}</section><aside class="weekly-prep"><span>MONDAY–SUNDAY ITEM TOTALS</span><h2>Weekly preparation</h2><p>${new Date(`${monday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(`${sunday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</p><div class="weekly-items">${weekly.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No items scheduled this week.</p>`}</div></aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
     lastTvWindowSignature=tvWindowSignature();
     updateKitchenClock();
     bind();
@@ -195,7 +213,7 @@ async function syncFromBridge(showError = false) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const incoming = (await response.json()).orders || [];
     const ids = new Set(state.orders.map((order) => order.id));
-    const fresh = incoming.filter((order) => !ids.has(order.id)).map((order) => ({ ...order, equipment: order.equipment || [] }));
+    const fresh = incoming.filter((order) => !ids.has(order.id)).map((order) => normalizeDietOrder({ ...order, equipment: order.equipment || [] }));
     if (fresh.length) { state.orders.push(...fresh); save(); render(); }
     bridgeStatus = `Connected · ${incoming.length} orders`;
     return true;
@@ -206,31 +224,37 @@ async function syncFromBridge(showError = false) {
   }
 }
 function importPanel() {
-  return `<div class="overlay"><section class="settings-panel import-panel"><header><div><span>FREE MESSAGE INTAKE</span><h2>Import an order message</h2><p>Paste or share a structured WhatsApp, Telegram, SMS or email order.</p></div><button id="close-import" aria-label="Close import">×</button></header><textarea id="import-text" rows="12" placeholder="Customer: Rao Family&#10;Phone: +1 312 555 0199&#10;Date: ${today()}&#10;Time: 6:30 PM&#10;Service: Delivery&#10;Address: Grand Hall&#10;Items: 100 Poori, 2 full tray Paneer curry&#10;Equipment: 4 Chafing dish, 6 Serving spoon">${importText}</textarea><footer><button id="cancel-import">Cancel</button><button id="create-order">Extract & add order</button></footer></section></div>`;
+  return `<div class="overlay"><section class="settings-panel import-panel"><header><div><span>FREE MESSAGE INTAKE</span><h2>Import an order message</h2><p>Paste or share a structured WhatsApp, Telegram, SMS or email order.</p></div><button id="close-import" aria-label="Close import">×</button></header><textarea id="import-text" rows="12" placeholder="Customer: Rao Family&#10;Phone: +1 312 555 0199&#10;Date: ${today()}&#10;Time: 6:30 PM&#10;Service: Delivery&#10;Address: Grand Hall&#10;Items: 100 Poori (no onion, no garlic), 2 full tray Paneer curry&#10;Dietary: No onion, no garlic for entire order&#10;Equipment: 4 Chafing dish, 6 Serving spoon">${importText}</textarea><footer><button id="cancel-import">Cancel</button><button id="create-order">Extract & add order</button></footer></section></div>`;
 }
 function addImportedOrder(text) {
   const field = (name) => text.match(new RegExp(`(?:^|\\n)${name}\\s*:\\s*(.+)`, "i"))?.[1]?.trim() || "";
   const itemsText = field("Items");
-  const items = itemsText.split(",").map((part) => part.trim()).filter(Boolean).map((part) => { const match=part.match(/^(\d+(?:\.\d+)?)\s+(.*)$/); return [Number(match?.[1]||1),"servings",match?.[2]||part,"Unassigned"] });
+  const itemParts = itemsText.split(/,(?![^()]*\))/).map((part) => part.trim()).filter(Boolean);
+  const items = itemParts.map((part) => { const match=part.match(/^(\d+(?:\.\d+)?)\s+(.*)$/);const instruction=match?.[2]||part;const onion=/\b(?:no|without)\s+onion\b/i.test(instruction)?false:/\bwith\s+onion\b/i.test(instruction)?true:null;const garlic=/\b(?:no|without)\s+garlic\b/i.test(instruction)?false:/\bwith\s+garlic\b/i.test(instruction)?true:null;return [Number(match?.[1]||1),"servings",instruction.replace(/\s*\([^)]*(?:onion|garlic)[^)]*\)\s*/ig," ").trim(),"Unassigned",{onion,garlic}] });
   const customer=field("Customer")||field("Customer name"); if(!customer||!field("Date")||!items.length){alert("Include Customer, Date and Items fields.");return false}
   const equipment = parseEquipment(field("Equipment"));
+  const dietary = field("Dietary") || field("Diet") || "";
+  const diet = { onion: !/\b(?:no|without)\s+onion\b/i.test(dietary), garlic: !/\b(?:no|without)\s+garlic\b/i.test(dietary) };
   const totalCents=Math.round(Number((field("Total")||field("Order total")||"0").replace(/[$,]/g,""))*100)||Math.round(items.reduce((sum,[qty])=>sum+Number(qty||0)*1.25,0)*100);const amountPaidCents=Math.round(Number((field("Paid")||field("Amount paid")||"0").replace(/[$,]/g,""))*100)||0;
-  const order={id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",totalCents,amountPaidCents,status:"Confirmed",note:field("Notes")||field("Description"),items,equipment};normalizePayment(order);state.orders.push(order);state.date=field("Date");save();return true;
+  const order={id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",totalCents,amountPaidCents,status:"Confirmed",note:field("Notes")||field("Description"),items,equipment,diet};normalizeDietOrder(order);normalizePayment(order);state.orders.push(order);state.date=field("Date");save();return true;
 }
 function parseEquipment(text) { return text.split(/[,;]/).map((entry) => entry.trim()).filter(Boolean).map((entry) => { const match = entry.match(/^(\d+)\s*[x×]?\s*(.+)$/i); return { name: match?.[2] || entry, qty: Number(match?.[1] || 1) }; }); }
 function ticket(o, staff) {
+  normalizeDietOrder(o);
   const ticketNumber = monthlyOrderNumber(o);
   const due = dueLabel(o), deadline = deadlineLabel(o);
   const tone = o.status === "Delivered" ? "done" : o.status === "Ready" ? "ready" : due.tone;
+  const dietSummary = dietaryLabel(o);
   return `<article class="ticket ${tone}">
     <header class="kds-head"><div><span class="order-number">${ticketNumber}</span><span class="meal-tag">${o.meal}</span></div><div class="due"><small>${due.label}</small><b>${deadline}</b><em>Customer ${o.time}</em></div></header>
     <div class="customer-line"><div><h3>${o.customer}</h3><p>${o.service === "delivery" ? `DELIVERY · ${o.address}` : "CUSTOMER PICKUP"}</p></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${paymentLabel(o)}</i></div></div>
     <div class="ticket-meta"><span>${o.phone || "No phone"}</span><strong>${o.status}</strong></div>
     ${staff ? "" : `<div class="admin payment-admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><label>Total<input data-money="totalCents" data-id="${o.id}" type="number" min="0" step="0.01" value="${(o.totalCents/100).toFixed(2)}"></label><label>Paid<input data-money="amountPaidCents" data-id="${o.id}" type="number" min="0" step="0.01" value="${(o.amountPaidCents/100).toFixed(2)}"></label></div>`}
-    <ol class="kds-items">${o.items.map(([q, s, n, c], index) => `<li><span class="item-index">${index + 1}</span><b>${q}</b><div><strong>${n}</strong><small>${s}${c ? ` · ${c}` : ""}</small></div>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`).join("")}</ol>
+    <section class="dietary-summary ${dietSummary.className}"><b>${dietSummary.text}</b>${staff?"":`<span>Whole order:</span><label><input type="checkbox" data-order-diet="onion" data-id="${o.id}" ${o.diet.onion?"checked":""}>Onion</label><label><input type="checkbox" data-order-diet="garlic" data-id="${o.id}" ${o.diet.garlic?"checked":""}>Garlic</label>`}</section>
+    <ol class="kds-items">${o.items.map(([q, s, n, c], index) => {const diet=itemDiet(o,o.items[index]),alert=diet.onion||diet.garlic;return `<li class="${alert?"contains-aromatics":"no-aromatics"}"><span class="item-index">${index + 1}</span><b>${q}</b><div><strong>${n}</strong><small>${s}${c ? ` · ${c}` : ""}</small>${staff?`<em>${alert?`${diet.onion?"ONION":""}${diet.onion&&diet.garlic?" + ":""}${diet.garlic?"GARLIC":""}`:"NO ONION · NO GARLIC"}</em>`:`<span class="item-diet-edit"><label><input type="checkbox" data-item-diet="onion" data-id="${o.id}" data-item-index="${index}" ${diet.onion?"checked":""}>Onion</label><label><input type="checkbox" data-item-diet="garlic" data-id="${o.id}" data-item-index="${index}" ${diet.garlic?"checked":""}>Garlic</label></span>`}</div>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`}).join("")}</ol>
     ${o.note ? `<p class="note"><b>NOTE</b>${o.note}</p>` : ""}
     ${o.equipment.length || !staff ? `<section class="equipment"><div><b>EQUIPMENT & SERVICEWARE</b><span>${o.equipment.length ? `${o.equipment.reduce((sum, item) => sum + item.qty, 0)} selected` : "None requested"}</span></div>${o.equipment.length ? `<ul>${o.equipment.map((item) => `<li><strong>${item.qty}×</strong>${item.name}</li>`).join("")}</ul>` : ""}${staff ? "" : `<details><summary>Add or change for this order</summary><div class="equipment-picker">${state.equipmentCatalog.map((name) => { const selected = o.equipment.find((item) => item.name === name); return `<label><input type="checkbox" data-equipment="${name}" data-id="${o.id}" ${selected ? "checked" : ""}><span>${name}</span><input type="number" min="1" max="999" data-equipment-qty="${name}" data-id="${o.id}" value="${selected?.qty || 1}" ${selected ? "" : "disabled"}></label>`; }).join("")}</div></details>`}</section>` : ""}
-    <div class="kds-actions">${o.status === "Confirmed" ? `<button data-order-action="Preparing" data-id="${o.id}">Start order</button>` : ""}${o.status === "Preparing" ? `<button class="primary" data-order-action="Ready" data-id="${o.id}">Mark ready</button>` : ""}${o.status === "Ready" ? `<button class="primary" data-order-action="Delivered" data-id="${o.id}">Complete</button>` : ""}${o.status === "Delivered" ? `<span class="complete-mark">✓ Completed</span>` : ""}<a href="sms:${o.phone}" aria-label="Text customer">SMS</a><a href="https://wa.me/${o.phone.replace(/\D/g, "")}" target="_blank" aria-label="Message customer on WhatsApp">WhatsApp</a></div>
+    ${staff ? "" : `<div class="kds-actions">${o.status === "Confirmed" ? `<button data-order-action="Preparing" data-id="${o.id}">Start order</button>` : ""}${o.status === "Preparing" ? `<button class="primary" data-order-action="Ready" data-id="${o.id}">Mark ready</button>` : ""}${o.status === "Ready" ? `<button class="primary" data-order-action="Delivered" data-id="${o.id}">Complete</button>` : ""}${o.status === "Delivered" ? `<span class="complete-mark">✓ Completed</span>` : ""}<a href="sms:${o.phone}" aria-label="Text customer">SMS</a><a href="https://wa.me/${o.phone.replace(/\D/g, "")}" target="_blank" aria-label="Message customer on WhatsApp">WhatsApp</a></div>`}
   </article>`;
 }
 function monthlyOrderNumber(order) { const month = String(order.date || today()).slice(0, 7); const monthOrders = state.orders.filter((item) => String(item.date).startsWith(month)); const sequence = monthOrders.findIndex((item) => item.id === order.id) + 1; const label = new Date(`${month}-01T12:00:00`).toLocaleDateString("en-US", { month: "short" }).toUpperCase(); return `${label}-${String(Math.max(sequence, 1)).padStart(3, "0")}`; }
@@ -295,7 +319,7 @@ function bind() {
   document.querySelector("#cancel-import")?.addEventListener("click",()=>{importOpen=false;render()});
   document.querySelector("#save-profile")?.addEventListener("click",()=>{state.restaurant=document.querySelector("#restaurant-name").value.trim()||state.restaurant;state.settings.timezone=document.querySelector("#timezone").value.trim()||state.settings.timezone;state.settings.deliveryBufferMinutes=Number(document.querySelector("#delivery-buffer").value||60);save();settingsOpen=false;render()});
   document.querySelector("#change-admin-pin")?.addEventListener("click",async()=>{const current=document.querySelector("#current-admin-pin").value,newPin=document.querySelector("#new-admin-pin").value,confirm=document.querySelector("#confirm-admin-pin").value,error=document.querySelector("#pin-settings-error");if(await pinHash(current)!==state.settings.adminPinHash){error.textContent="Current PIN is incorrect.";return;}if(!/^\d{6}$/.test(newPin)){error.textContent="New PIN must contain exactly six digits.";return;}if(newPin!==confirm){error.textContent="New PINs do not match.";return;}state.settings.adminPinHash=await pinHash(newPin);save();error.classList.add("success");error.textContent="PIN changed successfully.";document.querySelector("#current-admin-pin").value="";document.querySelector("#new-admin-pin").value="";document.querySelector("#confirm-admin-pin").value="";});
-  document.querySelector("#regenerate-demo")?.addEventListener("click",()=>{state.orders=demoOrders(10);state.date=today();save();settingsOpen=false;render();});
+  document.querySelector("#regenerate-demo")?.addEventListener("click",()=>{state.orders=demoDietOrders(10);state.date=today();save();settingsOpen=false;render();});
   document.querySelector("#save-telegram")?.addEventListener("click",()=>{state.settings.telegram=document.querySelector("#telegram").value.trim();save();render()});
   document.querySelector("#save-email")?.addEventListener("click",()=>{state.settings.intakeEmail=document.querySelector("#intake-email").value.trim();save();render()});
   document.querySelector("#save-sms")?.addEventListener("click",()=>{state.settings.smsNumber=document.querySelector("#sms-number").value.trim();save();render()});
@@ -303,7 +327,7 @@ function bind() {
   document.querySelector("#save-whatsapp-mode")?.addEventListener("click",()=>{state.settings.whatsappMode=document.querySelector("#whatsapp-mode").value;save();render()});
   document.querySelector("#menu-import")?.addEventListener("change", importMenuFile);
   document.querySelector("#export-menu")?.addEventListener("click", exportMenuTemplate);
-  document.querySelector("#copy-template")?.addEventListener("click",async()=>{await navigator.clipboard.writeText(`Customer:\nPhone:\nDate: ${today()}\nTime:\nMeal:\nService: Pickup or Delivery\nAddress:\nItems:\nNotes:`);alert("Order template copied.")});
+  document.querySelector("#copy-template")?.addEventListener("click",async()=>{await navigator.clipboard.writeText(`Customer:\nPhone:\nDate: ${today()}\nTime:\nMeal:\nService: Pickup or Delivery\nAddress:\nItems:\nDietary: Onion and garlic, or no onion/no garlic for entire order\nNotes:`);alert("Order template copied.")});
   document.querySelector("#create-order")?.addEventListener("click",()=>{importText=document.querySelector("#import-text").value;if(addImportedOrder(importText)){importOpen=false;importText="";history.replaceState({},"",location.pathname);render()}});
   document.querySelector("#install").onclick = async () => {
     if (installPrompt) {
@@ -345,6 +369,8 @@ function bind() {
       }),
   );
   document.querySelectorAll("[data-money]").forEach(input=>input.addEventListener("change",()=>{const order=state.orders.find(item=>item.id===input.dataset.id);if(!order)return;order[input.dataset.money]=Math.round(Math.max(0,Number(input.value||0))*100);normalizePayment(order);save();render();}));
+  document.querySelectorAll("[data-order-diet]").forEach((input)=>input.addEventListener("change",()=>{const order=state.orders.find((item)=>item.id===input.dataset.id);if(!order)return;normalizeDietOrder(order);order.diet[input.dataset.orderDiet]=input.checked;order.items.forEach((item)=>{item[4][input.dataset.orderDiet]=null;});save();render();}));
+  document.querySelectorAll("[data-item-diet]").forEach((input)=>input.addEventListener("change",()=>{const order=state.orders.find((item)=>item.id===input.dataset.id);if(!order)return;normalizeDietOrder(order);const item=order.items[Number(input.dataset.itemIndex)];if(!item)return;item[4][input.dataset.itemDiet]=input.checked;save();render();}));
   document.querySelectorAll("[data-order-action]").forEach((button) => button.addEventListener("click", () => {
     const order = state.orders.find((item) => item.id === button.dataset.id);
     if (order) { order.status = button.dataset.orderAction; save(); render(); }
@@ -380,6 +406,7 @@ render();
 syncInternetClock();
 setInterval(updateKitchenClock, 1000);
 setInterval(() => { if (state.role === "staff" && tvWindowSignature() !== lastTvWindowSignature) render(); }, 30000);
+setInterval(() => { if (state.role !== "staff" || adminPinOpen || displayOpen) return;const count=state.orders.filter((order)=>visiblePreparationDates().includes(order.date)).length,pageSize=window.innerHeight<900?2:4,pages=Math.ceil(count/pageSize);if(pages>1){tvPage=(tvPage+1)%pages;render();} }, 12000);
 setInterval(syncInternetClock, 60 * 60 * 1000);
 setInterval(() => {
   if (document.visibilityState === "visible") syncFromBridge();
