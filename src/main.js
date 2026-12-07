@@ -33,6 +33,8 @@ const seed = [
     service: "delivery",
     address: "Lakeside Banquet Hall",
     payment: "paid",
+    totalCents: 42500,
+    amountPaidCents: 42500,
     status: "Ready",
     note: "Coconut chutney separately; setup by 7:30 AM.",
     items: [
@@ -51,6 +53,8 @@ const seed = [
     service: "delivery",
     address: "200 West Adams Street",
     payment: "unpaid",
+    totalCents: 61250,
+    amountPaidCents: 0,
     status: "Preparing",
     note: "Label vegetarian dishes and include serving spoons.",
     items: [
@@ -70,6 +74,8 @@ const seed = [
     service: "pickup",
     address: "",
     payment: "paid",
+    totalCents: 33250,
+    amountPaidCents: 33250,
     status: "Confirmed",
     note: "Customer will collect at 4:00 PM.",
     items: [
@@ -104,6 +110,8 @@ state.settings.adminPinHash ??= "";
 state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) => names.map((name) => ({ category, name, price: "", unit: "" })));
 state.equipmentCatalog ||= EQUIPMENT_CATALOG;
 state.orders.forEach((order) => { order.equipment ||= []; });
+state.orders.forEach((order) => { order.totalCents ??= Math.round(order.items.reduce((sum, [qty]) => sum + Number(qty || 0) * 1.25, 0) * 100); order.amountPaidCents ??= order.payment === "paid" ? order.totalCents : 0; normalizePayment(order); });
+state.reportRange ||= "day";
 let bridgeStatus = "Not connected";
 let settingsOpen = false;
 let adminPinOpen = false;
@@ -119,6 +127,9 @@ function prep(orders) {
     });
   return [...map].map(([key, qty]) => ({ qty, parts: key.split("|") }));
 }
+function normalizePayment(order) { order.totalCents=Math.max(0,Number(order.totalCents||0));order.amountPaidCents=Math.max(0,Math.min(order.totalCents,Number(order.amountPaidCents||0)));order.payment=order.totalCents>0&&order.amountPaidCents>=order.totalCents?"paid":order.amountPaidCents>0?"partial":"unpaid";return order; }
+function paymentLabel(order){normalizePayment(order);const balance=Math.max(0,order.totalCents-order.amountPaidCents);if(order.payment==="paid")return "Payment complete";if(order.payment==="partial")return `Remaining balance ${money(balance/100)}`;return `Unpaid · ${money(order.totalCents/100)}`;}
+function reportOrders(range){const now=new Date(`${today()}T12:00:00`);return state.orders.filter(order=>{const date=new Date(`${order.date}T12:00:00`);if(Number.isNaN(date.getTime()))return false;if(range==="day")return order.date===today();if(range==="month")return order.date.slice(0,7)===today().slice(0,7);if(range==="year")return date.getFullYear()===now.getFullYear();const quarter=Math.floor(now.getMonth()/3),orderQuarter=Math.floor(date.getMonth()/3);return date.getFullYear()===now.getFullYear()&&orderQuarter===Number(range.slice(1))-1;});}
 function render() {
   const staff = state.role === "staff",
     displayDate = staff ? today() : state.date,
@@ -132,10 +143,12 @@ function render() {
     bind();
     return;
   }
+  const reportSet=reportOrders(state.reportRange),reportTotal=reportSet.reduce((sum,o)=>sum+Number(o.totalCents||0),0),reportPaid=reportSet.reduce((sum,o)=>sum+Number(o.amountPaidCents||0),0),reportBalance=Math.max(0,reportTotal-reportPaid);
   document.querySelector("#app").innerHTML = `<main>
   <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="import">Import message</button><button id="settings">Settings & connections</button><button id="role">Lock staff display</button></div></header>
   <nav><button data-date="" class="${!state.date ? "active" : ""}">Upcoming</button><button data-date="${today()}" class="${state.date === today() ? "active" : ""}">Today</button><input id="date" type="date" value="${state.date}"><button id="refresh">Refresh</button></nav>
   <section class="summary"><article><b>${orders.length}</b><span>orders shown</span></article><article><b>${monthlyOrders}</b><span>orders this month</span></article><article><b>${deliveredTotal}</b><span>delivered so far</span></article><article><b>${totals.length}</b><span>prep lines</span></article><article><b>${orders.filter((o) => o.payment === "paid").length}</b><span>paid</span></article><article><b>${orders.filter((o) => o.service === "delivery").length}</b><span>deliveries</span></article></section>
+  <section class="income-report"><header><div><span>INCOME & RECEIVABLES</span><h2>Financial snapshot</h2></div><select id="report-range"><option value="day" ${state.reportRange==="day"?"selected":""}>Today</option><option value="month" ${state.reportRange==="month"?"selected":""}>This month</option><option value="q1" ${state.reportRange==="q1"?"selected":""}>Q1</option><option value="q2" ${state.reportRange==="q2"?"selected":""}>Q2</option><option value="q3" ${state.reportRange==="q3"?"selected":""}>Q3</option><option value="q4" ${state.reportRange==="q4"?"selected":""}>Q4</option><option value="year" ${state.reportRange==="year"?"selected":""}>This year</option></select></header><div><article><span>Order value</span><b>${money(reportTotal/100)}</b></article><article><span>Income registered</span><b>${money(reportPaid/100)}</b></article><article><span>Balance pending</span><b>${money(reportBalance/100)}</b></article><article><span>Orders</span><b>${reportSet.length}</b></article></div></section>
   <div class="layout"><section class="board"><div class="section-head"><div><span>SERVICE BOARD</span><h2>${state.date ? new Date(state.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "Upcoming orders"}</h2></div>${staff ? "" : `<button id="restaurant">Edit restaurant</button>`}</div><div class="orders">${orders.map((o) => ticket(o, staff)).join("") || "<p>No orders for this date.</p>"}</div></section>
   <aside><span>TOTAL PREP</span><h2>Kitchen quantities</h2><p>Combined automatically across the visible tickets.</p>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")}</aside></div>
  </main>${settingsOpen ? settingsPanel() : ""}${importOpen ? importPanel() : ""}`;
@@ -181,7 +194,8 @@ function addImportedOrder(text) {
   const items = itemsText.split(",").map((part) => part.trim()).filter(Boolean).map((part) => { const match=part.match(/^(\d+(?:\.\d+)?)\s+(.*)$/); return [Number(match?.[1]||1),"servings",match?.[2]||part,"Unassigned"] });
   const customer=field("Customer")||field("Customer name"); if(!customer||!field("Date")||!items.length){alert("Include Customer, Date and Items fields.");return false}
   const equipment = parseEquipment(field("Equipment"));
-  state.orders.push({id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",status:"Confirmed",note:field("Notes")||field("Description"),items,equipment});state.date=field("Date");save();return true;
+  const totalCents=Math.round(Number((field("Total")||field("Order total")||"0").replace(/[$,]/g,""))*100)||Math.round(items.reduce((sum,[qty])=>sum+Number(qty||0)*1.25,0)*100);const amountPaidCents=Math.round(Number((field("Paid")||field("Amount paid")||"0").replace(/[$,]/g,""))*100)||0;
+  const order={id:crypto.randomUUID(),customer,phone:field("Phone")||field("Contact"),date:field("Date"),time:field("Time")||"Time pending",meal:field("Meal")||"Other",service:(field("Service")||"pickup").toLowerCase()==="delivery"?"delivery":"pickup",address:field("Address")||field("Location"),payment:"unpaid",totalCents,amountPaidCents,status:"Confirmed",note:field("Notes")||field("Description"),items,equipment};normalizePayment(order);state.orders.push(order);state.date=field("Date");save();return true;
 }
 function parseEquipment(text) { return text.split(/[,;]/).map((entry) => entry.trim()).filter(Boolean).map((entry) => { const match = entry.match(/^(\d+)\s*[x×]?\s*(.+)$/i); return { name: match?.[2] || entry, qty: Number(match?.[1] || 1) }; }); }
 function ticket(o, staff) {
@@ -190,9 +204,9 @@ function ticket(o, staff) {
   const tone = o.status === "Delivered" ? "done" : o.status === "Ready" ? "ready" : due.tone;
   return `<article class="ticket ${tone}">
     <header class="kds-head"><div><span class="order-number">${ticketNumber}</span><span class="meal-tag">${o.meal}</span></div><div class="due"><small>${due.label}</small><b>${deadline}</b><em>Customer ${o.time}</em></div></header>
-    <div class="customer-line"><div><h3>${o.customer}</h3><p>${o.service === "delivery" ? `DELIVERY · ${o.address}` : "CUSTOMER PICKUP"}</p></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${o.payment}</i></div></div>
+    <div class="customer-line"><div><h3>${o.customer}</h3><p>${o.service === "delivery" ? `DELIVERY · ${o.address}` : "CUSTOMER PICKUP"}</p></div><div class="badges"><i>${o.service}</i><i class="${o.payment}">${paymentLabel(o)}</i></div></div>
     <div class="ticket-meta"><span>${o.phone || "No phone"}</span><strong>${o.status}</strong></div>
-    ${staff ? "" : `<div class="admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><select data-id="${o.id}" data-field="payment"><option ${o.payment === "unpaid" ? "selected" : ""}>unpaid</option><option ${o.payment === "paid" ? "selected" : ""}>paid</option></select></div>`}
+    ${staff ? "" : `<div class="admin payment-admin"><select data-id="${o.id}" data-field="service"><option ${o.service === "pickup" ? "selected" : ""}>pickup</option><option ${o.service === "delivery" ? "selected" : ""}>delivery</option></select><label>Total<input data-money="totalCents" data-id="${o.id}" type="number" min="0" step="0.01" value="${(o.totalCents/100).toFixed(2)}"></label><label>Paid<input data-money="amountPaidCents" data-id="${o.id}" type="number" min="0" step="0.01" value="${(o.amountPaidCents/100).toFixed(2)}"></label></div>`}
     <ol class="kds-items">${o.items.map(([q, s, n, c], index) => `<li><span class="item-index">${index + 1}</span><b>${q}</b><div><strong>${n}</strong><small>${s}${c ? ` · ${c}` : ""}</small></div>${staff ? "" : `<em>${money(q * 1.25)}</em>`}</li>`).join("")}</ol>
     ${o.note ? `<p class="note"><b>NOTE</b>${o.note}</p>` : ""}
     ${o.equipment.length || !staff ? `<section class="equipment"><div><b>EQUIPMENT & SERVICEWARE</b><span>${o.equipment.length ? `${o.equipment.reduce((sum, item) => sum + item.qty, 0)} selected` : "None requested"}</span></div>${o.equipment.length ? `<ul>${o.equipment.map((item) => `<li><strong>${item.qty}×</strong>${item.name}</li>`).join("")}</ul>` : ""}${staff ? "" : `<details><summary>Add or change for this order</summary><div class="equipment-picker">${state.equipmentCatalog.map((name) => { const selected = o.equipment.find((item) => item.name === name); return `<label><input type="checkbox" data-equipment="${name}" data-id="${o.id}" ${selected ? "checked" : ""}><span>${name}</span><input type="number" min="1" max="999" data-equipment-qty="${name}" data-id="${o.id}" value="${selected?.qty || 1}" ${selected ? "" : "disabled"}></label>`; }).join("")}</div></details>`}</section>` : ""}
@@ -246,6 +260,7 @@ function bind() {
     render();
   };
   document.querySelector("#refresh").onclick = render;
+  document.querySelector("#report-range")?.addEventListener("change",event=>{state.reportRange=event.target.value;save();render()});
   document.querySelector("#settings").onclick = () => { settingsOpen = true; render(); };
   document.querySelector("#import").onclick = () => { importOpen = true; render(); };
   document.querySelector("#close-settings")?.addEventListener("click",()=>{settingsOpen=false;render()});
@@ -300,6 +315,7 @@ function bind() {
         render();
       }),
   );
+  document.querySelectorAll("[data-money]").forEach(input=>input.addEventListener("change",()=>{const order=state.orders.find(item=>item.id===input.dataset.id);if(!order)return;order[input.dataset.money]=Math.round(Math.max(0,Number(input.value||0))*100);normalizePayment(order);save();render();}));
   document.querySelectorAll("[data-order-action]").forEach((button) => button.addEventListener("click", () => {
     const order = state.orders.find((item) => item.id === button.dataset.id);
     if (order) { order.status = button.dataset.orderAction; save(); render(); }
