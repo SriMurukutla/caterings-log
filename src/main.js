@@ -37,8 +37,8 @@ let state = JSON.parse(
 };
 const requestedView = new URLSearchParams(location.search).get("view");
 const installedApp = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true || navigator.userAgent.includes("Electron") || window.Capacitor?.isNativePlatform?.();
-if (installedApp || requestedView === "staff") { state.role = "staff"; state.date = today(); }
-if (!installedApp && requestedView === "admin") state.role = "admin";
+if (requestedView === "admin" && !installedApp) state.role = "admin";
+else { state.role = "staff"; state.date = today(); }
 const save = () =>
   localStorage.setItem("caterings-log-state", JSON.stringify(state));
 const money = (n) =>
