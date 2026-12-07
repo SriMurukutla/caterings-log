@@ -100,11 +100,13 @@ state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "",
 state.settings.autoIntake ??= true;
 state.settings.deliveryBufferMinutes ??= 60;
 state.settings.whatsappMode ??= "cloud";
+state.settings.adminPinHash ??= "";
 state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) => names.map((name) => ({ category, name, price: "", unit: "" })));
 state.equipmentCatalog ||= EQUIPMENT_CATALOG;
 state.orders.forEach((order) => { order.equipment ||= []; });
 let bridgeStatus = "Not connected";
 let settingsOpen = false;
+let adminPinOpen = false;
 let importOpen = new URLSearchParams(location.search).get("shared") === "1";
 let importText = new URLSearchParams(location.search).get("text") || "";
 function prep(orders) {
@@ -126,12 +128,12 @@ function render() {
     monthlyOrders = state.orders.filter((order) => String(order.date).startsWith(currentMonth)).length,
     deliveredTotal = state.orders.filter((order) => order.status === "Delivered").length;
   if (staff) {
-    document.querySelector("#app").innerHTML = `<main class="kds-screen"><header class="kds-day-title"><div><span>KITCHEN DISPLAY</span><h1>${new Date(`${today()}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1></div><div><b>${orders.length}</b><span>today’s orders</span></div></header><div class="layout kds-layout"><section class="board"><div class="orders">${orders.map((o) => ticket(o, true)).join("") || `<div class="empty-kds"><h2>No catering orders today</h2><p>New confirmed orders will appear automatically.</p></div>`}</div></section><aside><span>TODAY’S CONSOLIDATED PREP</span><h2>Required quantities</h2>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("") || `<p>No preparation items yet.</p>`}</aside></div></main>`;
+    document.querySelector("#app").innerHTML = `<main class="kds-screen"><header class="kds-day-title"><div><span>KITCHEN DISPLAY</span><h1>${new Date(`${today()}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1></div><div class="kds-header-actions"><div><b>${orders.length}</b><span>today’s orders</span></div><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board"><div class="orders">${orders.map((o) => ticket(o, true)).join("") || `<div class="empty-kds"><h2>No catering orders today</h2><p>New confirmed orders will appear automatically.</p></div>`}</div></section><aside><span>TODAY’S CONSOLIDATED PREP</span><h2>Required quantities</h2>${totals.map((x) => `<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("") || `<p>No preparation items yet.</p>`}</aside></div></main>${adminPinOpen ? adminPinPanel() : ""}`;
     bind();
     return;
   }
   document.querySelector("#app").innerHTML = `<main>
-  <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="import">Import message</button><button id="settings">Settings & connections</button><button id="role">${staff ? "Staff view" : "Admin view"}</button></div></header>
+  <header class="hero"><div><span>LIVE CATERING OPERATIONS</span><h1>${state.restaurant}</h1><p>Today’s orders appear automatically on every signed-in kitchen screen.</p></div><div class="hero-actions"><button id="install">Install app</button><button id="share">Share client view</button><button id="import">Import message</button><button id="settings">Settings & connections</button><button id="role">Lock staff display</button></div></header>
   <nav><button data-date="" class="${!state.date ? "active" : ""}">Upcoming</button><button data-date="${today()}" class="${state.date === today() ? "active" : ""}">Today</button><input id="date" type="date" value="${state.date}"><button id="refresh">Refresh</button></nav>
   <section class="summary"><article><b>${orders.length}</b><span>orders shown</span></article><article><b>${monthlyOrders}</b><span>orders this month</span></article><article><b>${deliveredTotal}</b><span>delivered so far</span></article><article><b>${totals.length}</b><span>prep lines</span></article><article><b>${orders.filter((o) => o.payment === "paid").length}</b><span>paid</span></article><article><b>${orders.filter((o) => o.service === "delivery").length}</b><span>deliveries</span></article></section>
   <div class="layout"><section class="board"><div class="section-head"><div><span>SERVICE BOARD</span><h2>${state.date ? new Date(state.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "Upcoming orders"}</h2></div>${staff ? "" : `<button id="restaurant">Edit restaurant</button>`}</div><div class="orders">${orders.map((o) => ticket(o, staff)).join("") || "<p>No orders for this date.</p>"}</div></section>
@@ -149,6 +151,8 @@ function settingsPanel() {
   <article><b>Email intake</b><p>Unread messages in the dedicated order mailbox are extracted automatically.</p><label>Order mailbox<input id="intake-email" type="email" placeholder="orders@restaurant.com" value="${state.settings.intakeEmail}"></label><button id="save-email">Save mailbox</button></article>
   <article><b>Connection safety</b><p>Passwords, WhatsApp tokens, email credentials and Telegram bot tokens stay encrypted on the restaurant-owned bridge.</p><span class="status">No copy and paste required</span></article></div></section></div>`;
 }
+function adminPinPanel() { const setup=!state.settings.adminPinHash;return `<div class="overlay pin-overlay"><section class="pin-panel"><button id="close-admin-pin" aria-label="Close admin PIN">×</button><span>SECURE ADMIN ACCESS</span><h2>${setup ? "Create admin PIN" : "Enter admin PIN"}</h2><p>${setup ? "Create the six-digit PIN used to unlock administration on this device." : "Enter your six-digit PIN to leave the kitchen display."}</p><input id="admin-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" aria-label="Six-digit admin PIN" placeholder="••••••">${setup ? `<input id="admin-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" aria-label="Confirm six-digit admin PIN" placeholder="Confirm PIN">` : ""}<small id="pin-error" role="alert"></small><button class="primary" id="unlock-admin">${setup ? "Create PIN & unlock" : "Unlock admin"}</button></section></div>`; }
+async function pinHash(pin) { const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(pin));return [...new Uint8Array(bytes)].map((byte)=>byte.toString(16).padStart(2,"0")).join(""); }
 
 async function syncFromBridge(showError = false) {
   const base = state.settings.bridgeUrl?.replace(/\/$/, "");
@@ -216,6 +220,10 @@ window.addEventListener("beforeinstallprompt", (e) => {
 });
 function bind() {
   if (state.role === "staff") {
+    document.querySelector("#open-admin-pin")?.addEventListener("click",()=>{adminPinOpen=true;render();setTimeout(()=>document.querySelector("#admin-pin")?.focus(),0);});
+    document.querySelector("#close-admin-pin")?.addEventListener("click",()=>{adminPinOpen=false;render();});
+    document.querySelector("#unlock-admin")?.addEventListener("click", unlockAdmin);
+    document.querySelector("#admin-pin")?.addEventListener("keydown",(event)=>{if(event.key==="Enter")unlockAdmin();});
     document.querySelectorAll("[data-order-action]").forEach((button) => button.addEventListener("click", () => { const order=state.orders.find((item)=>item.id===button.dataset.id);if(order){order.status=button.dataset.orderAction;save();render();} }));
     return;
   }
@@ -308,6 +316,7 @@ function bind() {
     if(item){item.qty=Math.max(1,Number(input.value||1));save();render();}
   }));
 }
+async function unlockAdmin(){const pin=document.querySelector("#admin-pin")?.value||"";const error=document.querySelector("#pin-error");if(!/^\d{6}$/.test(pin)){error.textContent="Enter exactly six digits.";return;}if(!state.settings.adminPinHash){const confirm=document.querySelector("#admin-pin-confirm")?.value||"";if(pin!==confirm){error.textContent="PINs do not match.";return;}state.settings.adminPinHash=await pinHash(pin);}else if(await pinHash(pin)!==state.settings.adminPinHash){error.textContent="Incorrect PIN.";document.querySelector("#admin-pin").value="";return;}state.role="admin";adminPinOpen=false;save();render();}
 async function importMenuFile(event) { const file=event.target.files?.[0]; if(!file)return; let matrix;if(file.name.toLowerCase().endsWith(".csv")){matrix=(await file.text()).split(/\r?\n/).filter(Boolean).map((line)=>line.split(",").map((cell)=>cell.trim()));}else matrix=await readXlsxFile(file);const headers=(matrix.shift()||[]).map((cell)=>String(cell).toLowerCase());let count=0;for(const cells of matrix){const row=Object.fromEntries(headers.map((header,index)=>[header,cells[index]??""]));const name=String(row.item||row.name||"").trim();if(!name)continue;const next={category:String(row.category||"Custom").trim()||"Custom",name,price:String(row.price||"").trim(),unit:String(row.unit||"").trim()};const index=state.menuCatalog.findIndex((item)=>item.name.toLowerCase()===name.toLowerCase());if(index>=0)state.menuCatalog[index]={...state.menuCatalog[index],...next};else state.menuCatalog.push(next);count++;}save();alert(`${count} menu rows imported.`);render(); }
 function exportMenuTemplate(){const escape=(value)=>`"${String(value??"").replaceAll('"','""')}"`;const csv=[["Category","Item","Price","Unit"],...state.menuCatalog.map((item)=>[item.category,item.name,item.price,item.unit])].map((row)=>row.map(escape).join(",")).join("\n");const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));link.download="Sree-Shankara-Vilas-menu-template.csv";link.click();URL.revokeObjectURL(link.href);}
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register(new URL("./sw.js", location.href));
