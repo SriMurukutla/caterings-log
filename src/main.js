@@ -49,6 +49,8 @@ state.settings ||= { timezone: "America/Chicago", telegram: "", intakeEmail: "",
 state.settings.autoIntake ??= true;
 state.settings.deliveryBufferMinutes ??= 60;
 state.settings.whatsappMode ??= "cloud";
+state.settings.tvSchedule ||= { nextDayVisibleAfter: "13:00", hideMealsEnabled: false, breakfast: "10:00", brunch: "12:00", lunch: "14:00", snacks: "17:00", dinner: "23:00" };
+state.settings.tvSchedule.prepHorizonDays ??= 7;
 state.settings.adminPinHash ||= "91b4d142823f7d20c5f08df69122de43f35f057a988d9619f6d3138485c9a203";
 state.settings.display ||= { font: "system", scale: 1, brightness: 1, weight: 700, underline: false, letterSpacing: 0, lineHeight: 1.25, highContrast: false };
 state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) => names.map((name) => ({ category, name, price: "", unit: "" })));
@@ -64,7 +66,6 @@ let displayOpen = false;
 let importOpen = new URLSearchParams(location.search).get("shared") === "1";
 let importText = new URLSearchParams(location.search).get("text") || "";
 let lastTvWindowSignature = "";
-let tvPage = 0;
 function prep(orders) {
   const map = new Map();
   orders
@@ -108,16 +109,23 @@ function kitchenMinutes() {
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return Number(value.hour) * 60 + Number(value.minute);
 }
+function minutesFromClock(value, fallback) {
+  const match=String(value||"").match(/^(\d{1,2}):(\d{2})$/);return match?Number(match[1])*60+Number(match[2]):fallback;
+}
 function visibleOnKitchenTV(order) {
-  return visiblePreparationDates().includes(order.date);
+  if (order.date !== today()) return false;
+  if (!state.settings.tvSchedule.hideMealsEnabled) return true;
+  const meal=String(order.meal||"").toLowerCase();
+  const fallback={breakfast:600,brunch:720,lunch:840,snacks:1020,dinner:1380}[meal];
+  if(fallback==null)return true;
+  return kitchenMinutes()<minutesFromClock(state.settings.tvSchedule[meal],fallback);
 }
 function tvWindowSignature() {
-  const dates = visiblePreparationDates();
-  return `${today()}|${state.orders.filter((order) => dates.includes(order.date) && visibleOnKitchenTV(order)).map((order) => order.id).join(",")}`;
+  return `${today()}|${state.orders.filter(visibleOnKitchenTV).map((order) => order.id).join(",")}`;
 }
 function visiblePreparationDates() {
   const current = today();
-  return kitchenHour() >= 13 ? [current, addDays(current, 1)] : [current];
+  return kitchenMinutes() >= minutesFromClock(state.settings.tvSchedule.nextDayVisibleAfter,780) ? [current, addDays(current, 1)] : [current];
 }
 function startOfKitchenWeek() {
   const current = new Date(`${today()}T12:00:00`);
@@ -126,9 +134,11 @@ function startOfKitchenWeek() {
   return dateKey(current);
 }
 function weekOrders() {
-  const monday = startOfKitchenWeek();
-  const sunday = addDays(monday, 6);
-  return state.orders.filter((order) => order.date >= monday && order.date <= sunday);
+  const start = today();
+  const configuredDays = Math.min(7, Math.max(2, Number(state.settings.tvSchedule.prepHorizonDays || 7)));
+  const activeDays = kitchenMinutes() >= minutesFromClock(state.settings.tvSchedule.nextDayVisibleAfter,780) ? configuredDays : 1;
+  const end = addDays(start, activeDays - 1);
+  return state.orders.filter((order) => order.date >= start && order.date <= end);
 }
 function dayLabel(key) {
   const current = today();
@@ -169,10 +179,10 @@ function render() {
     deliveredTotal = state.orders.filter((order) => order.status === "Delivered").length;
   if (staff) {
     const view=state.settings.display;
-    const preparationDates=visiblePreparationDates(), preparationOrders=state.orders.filter((order)=>preparationDates.includes(order.date)).sort((a,b)=>new Date(`${a.date} ${a.time}`).getTime()-new Date(`${b.date} ${b.time}`).getTime()), todayOrders=preparationOrders.filter((order)=>order.date===today()), weekly=prep(weekOrders()), daily=prep(todayOrders), monday=startOfKitchenWeek(), sunday=addDays(monday,6), pageSize=window.innerHeight<900?2:4, pageCount=Math.max(1,Math.ceil(preparationOrders.length/pageSize));if(tvPage>=pageCount)tvPage=0;const pageOrders=preparationOrders.slice(tvPage*pageSize,(tvPage+1)*pageSize),itemLines=pageOrders.reduce((sum,order)=>sum+order.items.length,0),autoScale=pageOrders.length>2||itemLines>10?.84:1,ticketColumns=2,density=autoScale<1?"density-compact":"density-normal";
-    const daySections=preparationDates.map((key)=>{const dayOrders=pageOrders.filter((order)=>order.date===key);if(!dayOrders.length)return "";const label=dayLabel(key);return `<section class="kds-day-section"><header><div><span>${label.relation}</span><h2>${label.full}</h2></div><b>${dayOrders.length} shown</b></header><div class="orders">${dayOrders.map((order)=>ticket(order,true)).join("")}</div></section>`}).join("")||`<section class="kds-day-section"><div class="empty-kds"><h2>No orders for today</h2><p>Confirmed orders will appear automatically.</p></div></section>`;
+    const preparationOrders=state.orders.filter(visibleOnKitchenTV).sort((a,b)=>new Date(`${a.date} ${a.time}`).getTime()-new Date(`${b.date} ${b.time}`).getTime()), todayOrders=preparationOrders, prepDays=Math.min(7,Math.max(2,Number(state.settings.tvSchedule.prepHorizonDays||7))), weekly=prep(weekOrders()), daily=prep(todayOrders), prepStart=today(), prepEnd=addDays(prepStart,prepDays-1), ticketCount=Math.max(1,preparationOrders.length), targetRows=ticketCount<=2?1:ticketCount<=12?2:3, ticketColumns=Math.ceil(ticketCount/targetRows), ticketRows=Math.max(1,Math.ceil(ticketCount/ticketColumns)), maxItems=Math.max(1,...preparationOrders.map((order)=>order.items.length)), countScale=Math.min(1,Math.sqrt(4/ticketCount)), contentScale=Math.min(1,5/maxItems), autoScale=Math.max(.42,Math.min(countScale,contentScale)), density=autoScale<.72?"density-tight":autoScale<.9?"density-compact":"density-normal";
+    const daySections=preparationOrders.length?`<section class="kds-day-section kds-all-orders"><header><div><span>TODAY’S KITCHEN QUEUE</span><h2>${new Date(`${today()}T12:00:00`).toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})}</h2></div><b>${preparationOrders.length} complete tickets</b></header><div class="orders">${preparationOrders.map((order)=>ticket(order,true)).join("")}</div></section>`:`<section class="kds-day-section"><div class="empty-kds"><h2>No orders for today</h2><p>Confirmed orders will appear automatically.</p></div></section>`;
     const dailySummary=`<section class="daily-consolidated"><header><span>TODAY’S CONSOLIDATED ITEMS</span><b>${daily.length} preparation lines</b></header><div>${daily.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No preparation items remaining today.</p>`}</div></section>`;
-    document.querySelector("#app").innerHTML = `<main class="kds-screen ${density} ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale*autoScale};--ticket-cols:${ticketColumns};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY · INTERNET TIME</span><h1 id="internet-date"></h1></div><div class="tv-page-status">${pageCount>1?`PAGE ${tvPage+1} OF ${pageCount} · AUTO ROTATION`:"ALL TICKETS SHOWN"}</div><div class="kds-header-actions"><div class="live-clock"><b id="internet-clock"></b><span>${preparationOrders.length} tickets in rotation</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board kds-days">${daySections}${dailySummary}</section><aside class="weekly-prep"><span>MONDAY–SUNDAY ITEM TOTALS</span><h2>Weekly preparation</h2><p>${new Date(`${monday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(`${sunday}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</p><div class="weekly-items">${weekly.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No items scheduled this week.</p>`}</div></aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
+    document.querySelector("#app").innerHTML = `<main class="kds-screen ${density} ${view.highContrast?"display-high-contrast":""} ${view.underline?"display-underline":""}" style="--display-scale:${view.scale*autoScale};--ticket-cols:${ticketColumns};--ticket-rows:${ticketRows};--display-brightness:${view.brightness};--display-weight:${view.weight};--display-letter:${view.letterSpacing}px;--display-line:${view.lineHeight};--display-font:${displayFont(view.font)}"><header class="kds-day-title"><div><span>KITCHEN DISPLAY · INTERNET TIME</span><h1 id="internet-date"></h1></div><div class="tv-page-status">ALL ${preparationOrders.length} TODAY TICKETS · ONE STABLE SCREEN</div><div class="kds-header-actions"><div class="live-clock"><b id="internet-clock"></b><span>No scrolling or screen shifting</span></div><button id="open-display">Display</button><button id="open-admin-pin">Admin</button></div></header><div class="layout kds-layout"><section class="board kds-days">${daySections}</section><aside class="weekly-prep"><span>FORWARD PREPARATION TOTALS</span><h2>${prepDays}-day preparation</h2><p>${new Date(`${prepStart}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})} – ${new Date(`${prepEnd}T12:00:00`).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</p><div class="weekly-items">${weekly.map((x)=>`<article><b>${x.qty}</b><span>${x.parts[0]}<small>${x.parts[1]} · ${x.parts[2]}</small></span></article>`).join("")||`<p>No items in the active preparation window.</p>`}</div>${dailySummary}</aside></div></main>${adminPinOpen ? adminPinPanel() : ""}${displayOpen ? displayPanel() : ""}`;
     lastTvWindowSignature=tvWindowSignature();
     updateKitchenClock();
     bind();
@@ -192,6 +202,7 @@ function render() {
 function settingsPanel() {
   return `<div class="overlay"><section class="settings-panel"><header><div><span>RESTAURANT CONTROL CENTER</span><h2>Settings & automatic intake</h2><p>Connect once. New messages are extracted, deduplicated and synchronized automatically.</p></div><button id="close-settings" aria-label="Close settings">×</button></header><div class="settings-grid">
   <article><b>Restaurant profile</b><label>Display name<input id="restaurant-name" value="${state.restaurant}"></label><label>Kitchen timezone<input id="timezone" value="${state.settings.timezone}"></label><label>Delivery preparation buffer (minutes)<input id="delivery-buffer" type="number" min="0" max="360" value="${state.settings.deliveryBufferMinutes}"></label><button id="save-profile">Save profile</button></article>
+  <article><b>Kitchen TV schedule</b><p>The main ticket board always shows today only. Future orders affect preparation totals, never the ticket grid.</p><label>Activate future preparation after<input id="next-day-visible" type="time" value="${state.settings.tvSchedule.nextDayVisibleAfter}"></label><label>Preparation horizon<select id="prep-horizon">${[2,3,4,5,6,7].map((days)=>`<option value="${days}" ${Number(state.settings.tvSchedule.prepHorizonDays)===days?"selected":""}>${days} days</option>`).join("")}</select></label><label class="toggle"><input id="hide-meals-enabled" type="checkbox" ${state.settings.tvSchedule.hideMealsEnabled?"checked":""}>Use meal disappearance times</label><div class="meal-cutoff-grid"><label>Breakfast<input id="hide-breakfast" type="time" value="${state.settings.tvSchedule.breakfast}"></label><label>Brunch<input id="hide-brunch" type="time" value="${state.settings.tvSchedule.brunch}"></label><label>Lunch<input id="hide-lunch" type="time" value="${state.settings.tvSchedule.lunch}"></label><label>Snacks<input id="hide-snacks" type="time" value="${state.settings.tvSchedule.snacks}"></label><label>Dinner<input id="hide-dinner" type="time" value="${state.settings.tvSchedule.dinner}"></label></div><small>When meal hiding is disabled, every today ticket stays visible until midnight.</small><button id="save-tv-schedule">Save TV schedule</button></article>
   <article><b>Admin security</b><p>The initial six-digit PIN is <b>000000</b>. Change it after the first login.</p><label>Current PIN<input id="current-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></label><label>New six-digit PIN<input id="new-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label>Confirm new PIN<input id="confirm-admin-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><small id="pin-settings-error" class="settings-error" role="alert"></small><button id="change-admin-pin">Change admin PIN</button><button id="regenerate-demo">Generate 10 randomized orders for today</button></article>
   <article><b>Menu catalog</b><p>${state.menuCatalog.length} verified public menu items are loaded. Import your private curries and pricing from Excel.</p><label class="file-button">Import Excel / CSV<input id="menu-import" type="file" accept=".xlsx,.xls,.csv"></label><small>Columns: Category, Item, Price, Unit. Matching names are updated.</small><button id="export-menu">Download catalog template</button></article>
   <article><b>Automatic Order Bridge</b><p>Runs continuously on your restaurant server or MURUDEV SSD. Secrets remain there, never on kitchen screens.</p><label>Bridge address<input id="bridge-url" placeholder="https://orders.restaurant.com" value="${state.settings.bridgeUrl}"></label><label>Device access key<input id="bridge-key" type="password" value="${state.settings.bridgeKey}"></label><label class="toggle"><input id="auto-intake" type="checkbox" ${state.settings.autoIntake ? "checked" : ""}>Automatically sync new orders</label><div><button id="save-bridge">Save & test</button><span class="status ${bridgeStatus.startsWith("Connected") ? "ready" : ""}">${bridgeStatus}</span></div></article>
@@ -318,6 +329,7 @@ function bind() {
   document.querySelector("#close-import")?.addEventListener("click",()=>{importOpen=false;render()});
   document.querySelector("#cancel-import")?.addEventListener("click",()=>{importOpen=false;render()});
   document.querySelector("#save-profile")?.addEventListener("click",()=>{state.restaurant=document.querySelector("#restaurant-name").value.trim()||state.restaurant;state.settings.timezone=document.querySelector("#timezone").value.trim()||state.settings.timezone;state.settings.deliveryBufferMinutes=Number(document.querySelector("#delivery-buffer").value||60);save();settingsOpen=false;render()});
+  document.querySelector("#save-tv-schedule")?.addEventListener("click",()=>{const schedule=state.settings.tvSchedule;schedule.nextDayVisibleAfter=document.querySelector("#next-day-visible").value||"13:00";schedule.prepHorizonDays=Number(document.querySelector("#prep-horizon").value||7);schedule.hideMealsEnabled=document.querySelector("#hide-meals-enabled").checked;for(const meal of ["breakfast","brunch","lunch","snacks","dinner"])schedule[meal]=document.querySelector(`#hide-${meal}`).value||schedule[meal];save();settingsOpen=false;render();});
   document.querySelector("#change-admin-pin")?.addEventListener("click",async()=>{const current=document.querySelector("#current-admin-pin").value,newPin=document.querySelector("#new-admin-pin").value,confirm=document.querySelector("#confirm-admin-pin").value,error=document.querySelector("#pin-settings-error");if(await pinHash(current)!==state.settings.adminPinHash){error.textContent="Current PIN is incorrect.";return;}if(!/^\d{6}$/.test(newPin)){error.textContent="New PIN must contain exactly six digits.";return;}if(newPin!==confirm){error.textContent="New PINs do not match.";return;}state.settings.adminPinHash=await pinHash(newPin);save();error.classList.add("success");error.textContent="PIN changed successfully.";document.querySelector("#current-admin-pin").value="";document.querySelector("#new-admin-pin").value="";document.querySelector("#confirm-admin-pin").value="";});
   document.querySelector("#regenerate-demo")?.addEventListener("click",()=>{state.orders=demoDietOrders(10);state.date=today();save();settingsOpen=false;render();});
   document.querySelector("#save-telegram")?.addEventListener("click",()=>{state.settings.telegram=document.querySelector("#telegram").value.trim();save();render()});
@@ -406,7 +418,6 @@ render();
 syncInternetClock();
 setInterval(updateKitchenClock, 1000);
 setInterval(() => { if (state.role === "staff" && tvWindowSignature() !== lastTvWindowSignature) render(); }, 30000);
-setInterval(() => { if (state.role !== "staff" || adminPinOpen || displayOpen) return;const count=state.orders.filter((order)=>visiblePreparationDates().includes(order.date)).length,pageSize=window.innerHeight<900?2:4,pages=Math.ceil(count/pageSize);if(pages>1){tvPage=(tvPage+1)%pages;render();} }, 12000);
 setInterval(syncInternetClock, 60 * 60 * 1000);
 setInterval(() => {
   if (document.visibilityState === "visible") syncFromBridge();

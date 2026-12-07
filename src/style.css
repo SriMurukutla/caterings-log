@@ -111,6 +111,7 @@ main {
 .kds-screen .orders {
   padding: 0;
   grid-template-columns: repeat(var(--ticket-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--ticket-rows), minmax(0, 1fr));
 }
 .kds-screen aside {
   position: static;
@@ -168,6 +169,20 @@ main {
   gap: 8px;
   align-content: start;
 }
+.kds-all-orders {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.kds-all-orders > .orders {
+  min-height: 0;
+  height: 100%;
+  align-content: stretch;
+}
+.kds-all-orders .ticket {
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
 .weekly-prep {
   height: 100%;
   overflow: hidden;
@@ -199,6 +214,28 @@ main {
   border-radius: 14px;
   background: #fff;
   padding: 8px 10px;
+}
+.weekly-prep .daily-consolidated {
+  margin-top: 10px;
+  padding: 7px;
+  max-height: 42%;
+  overflow: hidden;
+}
+.weekly-prep .daily-consolidated > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.weekly-prep .daily-consolidated article {
+  min-width: 0;
+  padding: 3px 5px;
+}
+.weekly-prep .daily-consolidated article span {
+  min-width: 0;
+  display: grid;
+  font-size: 10px;
+}
+.weekly-prep .daily-consolidated article small {
+  display: none;
 }
 .daily-consolidated > header {
   display: flex;
@@ -286,6 +323,91 @@ main {
 }
 .density-tight .equipment ul {
   margin-top: 4px !important;
+}
+.density-tight .ticket {
+  border-top-width: 3px;
+  border-radius: 9px;
+  line-height: 1.02;
+}
+.density-tight .kds-head {
+  padding: 2px 5px;
+}
+.density-tight .kds-head > div {
+  gap: 3px;
+}
+.density-tight .meal-tag,
+.density-tight .badges i {
+  padding: 2px 4px;
+  font-size: calc(8px * var(--display-scale));
+}
+.density-tight .due small,
+.density-tight .due em,
+.density-tight .ticket-meta,
+.density-tight .customer-line p {
+  font-size: calc(8px * var(--display-scale));
+}
+.density-tight .customer-line {
+  padding: 3px 5px 2px;
+  gap: 3px;
+}
+.density-tight .ticket-meta {
+  padding: 0 5px 2px;
+}
+.density-tight .dietary-summary {
+  padding: 2px 5px;
+  font-size: calc(8px * var(--display-scale));
+}
+.density-tight .kds-items li {
+  padding: 2px 5px;
+  gap: 3px;
+  grid-template-columns: 12px 22px 1fr;
+}
+.density-tight .kds-items .item-index {
+  width: 12px;
+  height: 12px;
+  font-size: 7px;
+}
+.density-tight .kds-items li > b {
+  font-size: calc(14px * var(--display-scale));
+}
+.density-tight .kds-items strong {
+  font-size: calc(11px * var(--display-scale));
+}
+.density-tight .kds-items small,
+.density-tight .kds-items li div > em {
+  font-size: calc(7px * var(--display-scale));
+  margin-top: 0;
+}
+.density-tight .note {
+  padding: 2px 5px;
+  font-size: calc(8px * var(--display-scale));
+}
+.density-tight .equipment {
+  padding: 2px 5px;
+  font-size: calc(8px * var(--display-scale));
+}
+.density-tight .equipment > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  white-space: nowrap;
+}
+.density-tight .equipment ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 1px 0 0 !important;
+  padding: 0;
+  list-style: none;
+}
+.density-tight .equipment li {
+  font-size: calc(7px * var(--display-scale));
+}
+.density-tight .note {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .empty-kds {
   padding: 40px;
@@ -1215,6 +1337,15 @@ aside small {
   display: flex;
   gap: 9px;
   align-items: center;
+}
+.settings-grid .meal-cutoff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  align-items: end;
+}
+.meal-cutoff-grid input {
+  width: 100%;
 }
 .settings-grid a {
   color: #176946;
