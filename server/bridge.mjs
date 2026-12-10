@@ -1,7 +1,7 @@
 import express from "express";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, randomBytes, scryptSync, createCipheriv, createDecipheriv } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -10,6 +10,7 @@ const port = Number(process.env.CATERINGS_BRIDGE_PORT || 8787);
 const dataDir = process.env.CATERINGS_DATA_DIR || path.resolve("bridge-data");
 const dataFile = path.join(dataDir, "orders.json");
 const seenFile = path.join(dataDir, "seen.json");
+const connectionsFile = path.join(dataDir, "connections.enc.json");
 app.use(express.json({ limit: "1mb" }));
 app.use((req, res, next) => {
   const allowed = process.env.CATERINGS_ALLOWED_ORIGIN || "*";
@@ -24,6 +25,11 @@ await mkdir(dataDir, { recursive: true });
 const load = async (file, fallback) => { try { return JSON.parse(await readFile(file, "utf8")); } catch { return fallback; } };
 let orders = await load(dataFile, []);
 let seen = new Set(await load(seenFile, []));
+let whatsapp = {};
+const encryptionKey = () => scryptSync(process.env.CATERINGS_BRIDGE_KEY || "", "caterings-log-whatsapp", 32);
+const encryptConnection = (value) => { const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",encryptionKey(),iv),encrypted=Buffer.concat([cipher.update(JSON.stringify(value),"utf8"),cipher.final()]);return {iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:encrypted.toString("base64")}; };
+const decryptConnection = (value) => { const decipher=createDecipheriv("aes-256-gcm",encryptionKey(),Buffer.from(value.iv,"base64"));decipher.setAuthTag(Buffer.from(value.tag,"base64"));return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.data,"base64")),decipher.final()]).toString("utf8")); };
+try { if(process.env.CATERINGS_BRIDGE_KEY) whatsapp=decryptConnection(await load(connectionsFile,{})); } catch { whatsapp={}; }
 const persist = async () => Promise.all([
   writeFile(dataFile, JSON.stringify(orders, null, 2)),
   writeFile(seenFile, JSON.stringify([...seen], null, 2)),
@@ -32,8 +38,8 @@ const field = (text, name) => text.match(new RegExp(`(?:^|\\n)${name}\\s*:\\s*(.
 function extractOrder(text, source = "message", sourceId = "") {
   const itemText = field(text, "Items");
   const items = itemText.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean).map((part) => {
-    const m = part.match(/^(\d+(?:\.\d+)?)\s+(?:(8 oz|16 oz|32 oz|half tray|full tray|pieces?)\s+)?(.+)$/i);
-    return [Number(m?.[1] || 1), m?.[2] || "servings", m?.[3] || part, "Unassigned"];
+    const m = part.match(/^(\d+(?:\.\d+)?)\s+(?:(8\s*oz|16\s*oz|32\s*oz|shallow\s+half\s+tray|shallow\s+full\s+tray|half\s+tray|full\s+tray|pieces?|pcs?)\s+)?(.+)$/i);
+    return [Number(m?.[1] || 1), (m?.[2] || "pieces").toLowerCase().replace(/\s+/g," "), m?.[3] || part, "Unassigned"];
   });
   const customer = field(text, "Customer") || field(text, "Customer name");
   const date = field(text, "Date");
@@ -67,9 +73,11 @@ app.use((req, res, next) => {
 app.get("/health", (_req, res) => res.json({ ok: true, service: "Caterings Order Bridge", orders: orders.length }));
 app.get("/api/orders", (_req, res) => res.json({ orders }));
 app.post("/api/messages", async (req, res) => res.json(await ingest(String(req.body.text || ""), req.body.source || "direct", req.body.id || "")));
+app.get("/api/connections/whatsapp", (_req,res)=>res.json({configured:Boolean(whatsapp.phoneId&&whatsapp.accessToken),businessId:whatsapp.businessId||"",phoneId:whatsapp.phoneId||""}));
+app.post("/api/connections/whatsapp", async (req,res)=>{if(!process.env.CATERINGS_BRIDGE_KEY)return res.status(400).json({error:"Set CATERINGS_BRIDGE_KEY before saving WhatsApp credentials."});const {businessId,phoneId,accessToken,verifyToken}=req.body||{};if(!businessId||!phoneId||!accessToken||!verifyToken)return res.status(400).json({error:"Business ID, phone ID, access token and verification token are required."});whatsapp={businessId:String(businessId),phoneId:String(phoneId),accessToken:String(accessToken),verifyToken:String(verifyToken)};await writeFile(connectionsFile,JSON.stringify(encryptConnection(whatsapp),null,2),{mode:0o600});res.json({ok:true,configured:true});});
 
 // Official WhatsApp Business Cloud API webhook.
-app.get("/webhooks/whatsapp", (req, res) => req.query["hub.verify_token"] === process.env.WHATSAPP_VERIFY_TOKEN ? res.send(req.query["hub.challenge"]) : res.sendStatus(403));
+app.get("/webhooks/whatsapp", (req, res) => req.query["hub.verify_token"] === (whatsapp.verifyToken || process.env.WHATSAPP_VERIFY_TOKEN) ? res.send(req.query["hub.challenge"]) : res.sendStatus(403));
 app.post("/webhooks/whatsapp", async (req, res) => {
   const messages = req.body?.entry?.flatMap((e) => e.changes || []).flatMap((c) => c.value?.messages || []) || [];
   for (const msg of messages) if (msg.type === "text") await ingest(msg.text.body, "whatsapp", msg.id);
