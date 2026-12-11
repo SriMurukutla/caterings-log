@@ -411,7 +411,7 @@ main {
 .density-tight .staff-ticket .kds-items li { grid-template-columns: 12px minmax(48px,auto) minmax(0,1fr); }
 .density-tight .kds-items .quantity-value { font-size: calc(15px * var(--display-scale)); }
 .density-tight .kds-items strong {
-  font-size: calc(11px * var(--display-scale));
+  font-size: calc(15px * var(--display-scale));
 }
 .density-tight .kds-items small,
 .density-tight .kds-items li div > em {
@@ -422,6 +422,30 @@ main {
   padding: 2px 5px;
   font-size: calc(8px * var(--display-scale));
 }
+.density-ultra .kds-head { padding: 2px 4px; }
+.density-ultra .ticket { border-top-width: 2px; border-radius: 7px; line-height: 1; }
+.density-ultra .meal-tag,
+.density-ultra .badges i { padding: 1px 3px; font-size: max(6px,calc(7px * var(--display-scale))); }
+.density-ultra .due b { font-size: max(9px,calc(11px * var(--display-scale))); }
+.density-ultra .due small,
+.density-ultra .due em { font-size: max(6px,calc(7px * var(--display-scale))); }
+.density-ultra .ticket-customer { padding: 2px 4px; gap: 1px; }
+.density-ultra .ticket-customer h3 { font-size: max(9px,calc(11px * var(--display-scale))); -webkit-line-clamp: 1; }
+.density-ultra .customer-identity > a,
+.density-ultra .customer-identity p { margin-top: 0; font-size: max(7px,calc(8px * var(--display-scale))); }
+.density-ultra .customer-identity p span { -webkit-line-clamp: 1; }
+.density-ultra .badges { gap: 2px; }
+.density-ultra .ticket-meta { padding: 0 4px 2px; font-size: max(6px,calc(7px * var(--display-scale))); }
+.density-ultra .kds-items li { padding: 1px 4px; gap: 2px; grid-template-columns: 10px minmax(34px,auto) minmax(0,1fr); }
+.density-ultra .kds-items .item-index { width: 10px; height: 10px; font-size: 6px; }
+.density-ultra .staff-ticket .kds-items .quantity-value,
+.density-ultra .staff-ticket .kds-items strong { font-size: max(9px,calc(11px * var(--display-scale))); line-height: 1; }
+.density-ultra .kds-items small,
+.density-ultra .kds-items li div > em { display: none; }
+.density-ultra .note { padding: 1px 4px; font-size: max(6px,calc(7px * var(--display-scale))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.density-ultra .equipment { padding: 1px 4px; font-size: max(6px,calc(7px * var(--display-scale))); }
+.density-ultra .equipment ul { display: flex; flex-wrap: wrap; gap: 2px 5px; margin: 0 !important; padding: 0; list-style: none; }
+.density-ultra .equipment li { font-size: max(6px,calc(7px * var(--display-scale))); }
 .density-tight .equipment {
   padding: 2px 5px;
   font-size: calc(8px * var(--display-scale));
@@ -873,6 +897,22 @@ footer strong {
 }
 .kds-screen .staff-ticket .kds-items li.no-aromatics > b,
 .kds-screen .staff-ticket .kds-items li.no-aromatics strong { text-decoration: none; }
+.kds-screen.density-ultra .kds-head { padding: 2px 4px; }
+.kds-screen.density-ultra .ticket { border-top-width: 2px; border-radius: 7px; line-height: 1; }
+.kds-screen.density-ultra .ticket-customer { padding: 2px 4px; gap: 1px; }
+.kds-screen.density-ultra .ticket-customer h3 { font-size: max(9px,calc(11px * var(--display-scale))); -webkit-line-clamp: 1; }
+.kds-screen.density-ultra .customer-identity > a,
+.kds-screen.density-ultra .customer-identity p { margin-top: 0; font-size: max(7px,calc(8px * var(--display-scale))); }
+.kds-screen.density-ultra .customer-identity p span { -webkit-line-clamp: 1; }
+.kds-screen.density-ultra .ticket-meta { padding: 0 4px 2px; font-size: max(6px,calc(7px * var(--display-scale))); }
+.kds-screen.density-ultra .kds-items li { padding: 1px 4px; gap: 2px; grid-template-columns: 10px minmax(34px,auto) minmax(0,1fr); }
+.kds-screen.density-ultra .kds-items .item-index { width: 10px; height: 10px; font-size: 6px; }
+.kds-screen.density-ultra .staff-ticket .kds-items .quantity-value,
+.kds-screen.density-ultra .staff-ticket .kds-items strong { font-size: max(9px,calc(11px * var(--display-scale))); line-height: 1; }
+.kds-screen.density-ultra .kds-items small,
+.kds-screen.density-ultra .kds-items li div > em { display: none; }
+.kds-screen.density-ultra .note { padding: 1px 4px; font-size: max(6px,calc(7px * var(--display-scale))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kds-screen.density-ultra .equipment { padding: 1px 4px; font-size: max(6px,calc(7px * var(--display-scale))); }
 .kds-items li div > em {
   font-size: 11px;
   font-weight: 900;
