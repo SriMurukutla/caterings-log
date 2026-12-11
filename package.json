@@ -1,6 +1,6 @@
 {
   "name": "caterings-log",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "private": true,
   "description": "Standalone catering operations, kitchen TV and customer coordination app",
   "main": "electron/main.cjs",
