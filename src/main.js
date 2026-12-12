@@ -64,7 +64,9 @@ state.settings.adminPinHash ||= "91b4d142823f7d20c5f08df69122de43f35f057a988d961
 state.settings.display ||= { font: "system", scale: 1, brightness: 1, weight: 700, underline: false, letterSpacing: 0, lineHeight: 1.25, highContrast: false };
 state.menuCatalog ||= Object.entries(MENU_CATALOG).flatMap(([category, names]) => names.map((name) => ({ category, name, price: "", unit: "" })));
 state.equipmentCatalog ||= EQUIPMENT_CATALOG;
-if(!state.orders.length||state.orders.every(order=>["patel","horizon","maya"].includes(order.id)||String(order.id).startsWith("demo-today-"))){state.orders=seed;state.date=today();}
+const demoOnly=state.orders.length>0&&state.orders.every((order)=>["patel","horizon","maya"].includes(order.id)||String(order.id).startsWith("demo-today-")||String(order.id).startsWith("demo-week-"));
+const staleDemo=demoOnly&&state.orders.some((order)=>String(order.date||"")<today());
+if(!state.orders.length||staleDemo){state.orders=seed;state.date=today();localStorage.setItem("caterings-log-state",JSON.stringify(state));}
 state.orders.forEach((order) => { order.equipment ||= []; });
 state.orders.forEach((order) => { const wasMissing=!order.diet;normalizeDietOrder(order);if(wasMissing&&order.id==="demo-today-1")order.diet={onion:false,garlic:false};if(wasMissing&&order.id==="demo-today-7"&&order.items[0])order.items[0][4]={onion:false,garlic:false};order.totalCents ??= Math.round(order.items.reduce((sum, [qty]) => sum + Number(qty || 0) * 1.25, 0) * 100); order.amountPaidCents ??= order.payment === "paid" ? order.totalCents : 0; normalizePayment(order); });
 state.reportRange ||= "day";
@@ -136,6 +138,11 @@ function visibleOnKitchenTV(order) {
   if(fallback==null)return true;
   return kitchenMinutes()<minutesFromClock(state.settings.tvSchedule[meal],fallback);
 }
+function visibleOnActiveBoard(order) {
+  if (String(order.date||"") < today()) return false;
+  if (order.date === today()) return visibleOnKitchenTV(order);
+  return true;
+}
 function tvWindowSignature() {
   return `${today()}|${state.orders.filter(visibleOnKitchenTV).map((order) => order.id).join(",")}`;
 }
@@ -190,7 +197,7 @@ function compareMealTickets(a,b){const dateDifference=String(a.date||"").localeC
 function render() {
   const staff = state.role === "staff",
     displayDate = staff ? today() : state.date,
-    orders = state.orders.filter((o) => !displayDate || o.date === displayDate).sort(compareMealTickets),
+    orders = state.orders.filter((o) => displayDate ? o.date === displayDate && visibleOnActiveBoard(o) : visibleOnActiveBoard(o)).sort(compareMealTickets),
     totals = prep(orders),
     currentMonth = today().slice(0, 7),
     monthlyOrders = state.orders.filter((order) => String(order.date).startsWith(currentMonth)).length,
