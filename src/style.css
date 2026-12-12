@@ -1248,12 +1248,22 @@ aside small {
   line-height: 1.02;
   font-size: max(15px,calc(20px * var(--display-scale)));
 }
+.kds-screen .staff-ticket .due small {
+  font-size: max(15px,calc(20px * var(--display-scale)));
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: #111;
+}
 .kds-screen.density-tight .customer-ticket-name,
 .kds-screen.density-ultra .customer-ticket-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  font-size: max(9px,calc(12px * var(--display-scale)));
+}
+.kds-screen.density-tight .staff-ticket .due small,
+.kds-screen.density-ultra .staff-ticket .due small {
   font-size: max(9px,calc(12px * var(--display-scale)));
 }
 .kds-screen .due b {
