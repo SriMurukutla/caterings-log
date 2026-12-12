@@ -23,6 +23,16 @@ select:focus-visible {
 body {
   margin: 0;
 }
+.license-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at top,#eef8f1,#f7f8f6 58%); }
+.license-gate section { width: min(560px,100%); padding: 38px; border: 1px solid #cddbd2; border-radius: 24px; background: #fff; box-shadow: 0 24px 70px #17372b1a; }
+.license-gate span { color: #176946; font-size: 12px; font-weight: 900; letter-spacing: .14em; }
+.license-gate h1 { margin: 10px 0 8px; font-size: clamp(30px,5vw,48px); }
+.license-gate p { color: #536159; line-height: 1.55; }
+.license-contact { display: inline-block; color: #0d6b45; font-size: 18px; font-weight: 900; overflow-wrap: anywhere; }
+.license-gate label { display: grid; gap: 7px; margin: 24px 0 10px; font-weight: 850; }
+.license-gate input { font-family: ui-monospace,SFMono-Regular,monospace; letter-spacing: .08em; }
+.license-gate button { width: 100%; margin-top: 10px; }
+.license-gate small { display: block; margin-top: 18px; color: #738078; line-height: 1.45; }
 button,
 input,
 select {
