@@ -1241,6 +1241,21 @@ aside small {
 .kds-screen .order-number {
   font-size: calc(25px * var(--display-scale));
 }
+.kds-screen .customer-ticket-name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.02;
+  font-size: max(15px,calc(20px * var(--display-scale)));
+}
+.kds-screen.density-tight .customer-ticket-name,
+.kds-screen.density-ultra .customer-ticket-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: max(9px,calc(12px * var(--display-scale)));
+}
 .kds-screen .due b {
   font-size: calc(20px * var(--display-scale));
 }
